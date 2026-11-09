@@ -185,7 +185,8 @@ php artisan icons:cache
 
   ```bash
   mkdir -p ~/bin && ln -sf /opt/alt/php83/usr/bin/php ~/bin/php
-  echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
+  # SSH Hostinger membaca ~/.bash_profile saat login; tulis di keduanya agar tetap berlaku di sesi SSH berikutnya.
+  echo 'export PATH="$HOME/bin:$PATH"' | tee -a ~/.bash_profile >> ~/.bashrc && source ~/.bash_profile
   php -v && composer --version    # keduanya harus menyebut PHP 8.3.x
   ```
 
