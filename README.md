@@ -115,8 +115,15 @@ php artisan buruansae:impor-petugas petugas.csv             # buat akun & tugask
   cocok tidak ditugaskan; daftarnya tampil di layar dan di `storage/app/private/impor-petugas-laporan-*.csv` untuk
   ditugaskan manual dari menu Pengguna & petugas.
 - Akun baru: peran staf, username dari dua kata pertama nama tanpa gelar (`ahmadwahyudin`; ditambah angka bila sudah
-  dipakai), tanpa email, kata sandi sementara acak yang wajib diganti saat pertama masuk. Username & kata sandinya
-  ditulis ke `storage/app/private/akun-petugas-*.csv`: bagikan ke petugas, lalu **hapus file itu** dari server.
+  dipakai), tanpa email, kata sandi sementara yang mudah diketik (`kebun4821`, beda tiap akun) dan wajib diganti saat
+  pertama masuk. Username & kata sandinya ditulis ke `storage/app/private/akun-petugas-*.csv`: bagikan ke petugas,
+  lalu **hapus file itu** dari server.
+- Menyetel ulang kata sandi sementara staf yang **belum** menggantinya (yang sudah mengganti & admin tidak disentuh):
+
+  ```bash
+  php artisan buruansae:sandi-sementara                   # kata sandi mudah, beda tiap akun (disarankan)
+  php artisan buruansae:sandi-sementara --sandi=rahasia   # satu kata sandi untuk semua (tidak disarankan)
+  ```
 - Akun yang sudah ada (nama sama) dipakai ulang tanpa mengubah kata sandinya, dan penugasan yang sudah ada tidak dihapus,
   jadi perintah ini aman dijalankan lagi setelah CSV diperbaiki. Akun hasil impor data lama wajib disetel ulang kata sandinya
 karena format hash Myth/Auth berbeda (lihat `docs/DATABASE.md`).
@@ -271,7 +278,7 @@ app/Http/Controllers/…              portal publik (Home, Sector, SectorVillage
 app/Http/Controllers/Admin/…        dashboard pengelola (Auth, Dashboard, FarmerGroup, Commodity, Production, Harvest, User, Activity, Profile)
 app/Policies/…                      hak akses per kelompok (staf hanya kelompok binaan); gate "admin" di AppServiceProvider
 app/Http/Requests/…                 validasi form (filter publik, login, form dashboard)
-app/Console/Commands/…              perintah buruansae:user (akun), buruansae:impor-petugas (akun petugas dari CSV) & buruansae:bersihkan-kelompok
+app/Console/Commands/…              perintah buruansae:user, buruansae:impor-petugas, buruansae:sandi-sementara & buruansae:bersihkan-kelompok
 app/Support/…                       format angka/tanggal, penyimpanan foto, cache portal
 routes/web.php, admin.php, api.php  rute portal, dashboard (/admin), dan API
 config/buruansae.php                kontak DKPP & pengaturan peta

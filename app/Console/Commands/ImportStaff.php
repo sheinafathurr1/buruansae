@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\FarmerGroup;
 use App\Models\User;
 use App\Models\Village;
+use App\Support\TemporaryPassword;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -278,7 +279,7 @@ class ImportStaff extends Command
             $user = $p->user;
 
             if (! $user) {
-                $password = self::temporaryPassword();
+                $password = TemporaryPassword::generate();
                 $user = User::create([
                     'name' => $p->name,
                     'username' => $p->username,
@@ -323,16 +324,6 @@ class ImportStaff extends Command
         rewind($handle);
 
         return stream_get_contents($handle);
-    }
-
-    /** Huruf + angka tanpa karakter yang mudah tertukar (l/1, O/0); memenuhi aturan kata sandi. */
-    private static function temporaryPassword(): string
-    {
-        $letters = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
-        $digits = '23456789';
-        $pick = fn (string $chars, int $n) => implode('', array_map(fn () => $chars[random_int(0, strlen($chars) - 1)], range(1, $n)));
-
-        return $pick($letters, 7).$pick($digits, 3);
     }
 
     /** "Kampung KB Berseri" → "kampungkbberseri"; "Kec. Andir" & "ANDIR" sama. */

@@ -105,7 +105,7 @@ class ImportStaffTest extends TestCase
         $rows = array_map('str_getcsv', array_filter(explode("\n", ltrim(Storage::disk('local')->get($file), "\xEF\xBB\xBF"))));
         $this->assertSame(['nama', 'wilayah', 'username', 'kata_sandi_sementara', 'jumlah_kelompok'], $rows[0]);
         $dewiRow = collect($rows)->firstWhere(2, 'dewiwiduri');
-        $this->assertMatchesRegularExpression('/^(?=.*[A-Za-z])(?=.*\d).{10}$/', $dewiRow[3]);
+        $this->assertMatchesRegularExpression('/^[a-z]{5}\d{4}$/', $dewiRow[3], 'Kata sandi sementara mudah diketik, mis. kebun4821.');
         $this->assertTrue(Hash::check($dewiRow[3], $dewi->password));
         $this->assertSame('4', $dewiRow[4]);
     }

@@ -53,16 +53,15 @@ function harvestForm(quantities) {
     };
 }
 
-/** Kata sandi sementara acak (tanpa huruf/angka yang mirip: l, 1, O, 0). */
+/** Kata sandi sementara yang mudah diketik di ponsel, mis. "kebun4821" (sama dengan App\Support\TemporaryPassword). */
 function passwordGenerator() {
-    const letters = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
-    const digits = '23456789';
-    const pick = (chars, count) => Array.from(crypto.getRandomValues(new Uint32Array(count)), (n) => chars[n % chars.length]).join('');
+    const words = ['kebun', 'panen', 'tanam', 'sayur', 'benih', 'bibit', 'pupuk', 'bunga', 'subur', 'hijau', 'segar', 'cabai'];
 
     return {
         generate() {
-            // 7 huruf + 3 angka: selalu lolos aturan "huruf dan angka".
-            this.$refs.input.value = pick(letters, 7) + pick(digits, 3);
+            const [a, b] = crypto.getRandomValues(new Uint32Array(2));
+            // Kata + 4 angka: selalu lolos aturan "min. 8 karakter, huruf dan angka".
+            this.$refs.input.value = words[a % words.length] + (1000 + (b % 9000));
             this.$refs.input.focus();
             this.$refs.input.select();
         },
