@@ -203,13 +203,17 @@ php artisan icons:cache
 - Setelah mengubah `.env` di server, jalankan `php artisan optimize` lagi.
 - `composer install` gagal dengan *Your Composer dependencies require a PHP version ">= 8.3.0"* berarti PHP di
   terminal masih versi lama. Pilih PHP 8.3 untuk website (hPanel Hostinger: Websites → Manage → Advanced →
-  PHP Configuration), lalu buka ulang SSH. Bila `php -v` tetap versi lama, dahulukan biner 8.3 di `PATH`
-  (di Hostinger umumnya `/opt/alt/php83/usr/bin/php`; cek dengan `ls -d /opt/alt/php8*`):
+  PHP Configuration), lalu buka ulang SSH. Bila `php -v` tetap versi lama, arahkan `php` & `composer` ke biner 8.3
+  lewat alias (di Hostinger umumnya `/opt/alt/php83/usr/bin/php`; cek dengan `ls -d /opt/alt/php8*`). Symlink di
+  `~/bin` tidak bisa dipakai di Hostinger: file di folder home tidak boleh dijalankan (*Permission denied*).
 
   ```bash
-  mkdir -p ~/bin && ln -sf /opt/alt/php83/usr/bin/php ~/bin/php
-  # SSH Hostinger membaca ~/.bash_profile saat login; tulis di keduanya agar tetap berlaku di sesi SSH berikutnya.
-  echo 'export PATH="$HOME/bin:$PATH"' | tee -a ~/.bash_profile >> ~/.bashrc && source ~/.bash_profile
+  P=/opt/alt/php83/usr/bin/php
+  for f in ~/.bashrc ~/.bash_profile; do
+    echo "alias php='$P'" >> $f
+    echo "alias composer='$P $(command -v composer)'" >> $f
+  done
+  source ~/.bashrc
   php -v && composer --version    # keduanya harus menyebut PHP 8.3.x
   ```
 
