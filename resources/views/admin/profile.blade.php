@@ -19,7 +19,7 @@
                 <p class="mt-1.5 text-xs text-slate-500">Username hanya bisa diubah oleh admin. Peran: {{ $user->role->label() }}.</p>
             </div>
             <x-form.input name="name" label="Nama" :value="old('name', $user->name)" required maxlength="255" autocomplete="name" />
-            <x-form.input name="email" label="Email" type="email" :value="old('email', $user->email)" required maxlength="255" autocomplete="email" />
+            <x-form.input name="email" label="Email (opsional)" type="email" :value="old('email', $user->email)" maxlength="255" autocomplete="email" />
             <button type="submit" class="btn btn-primary"><x-heroicon-o-check class="size-5" aria-hidden="true" /> Simpan profil</button>
         </form>
 

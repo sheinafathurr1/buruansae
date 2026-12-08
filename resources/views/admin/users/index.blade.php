@@ -59,7 +59,7 @@
                                 <td data-label="Pengguna">
                                     <span class="font-semibold text-slate-900">{{ $item->name }}</span>
                                     @if ($item->is(auth()->user()))<span class="text-xs text-slate-500">(Anda)</span>@endif
-                                    <span class="block text-xs text-slate-500">{{ $item->username }} · {{ $item->email }}</span>
+                                    <span class="block text-xs text-slate-500">{{ $item->username }}@if ($item->email) · {{ $item->email }}@endif</span>
                                 </td>
                                 <td data-label="Peran">
                                     <span @class([

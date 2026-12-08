@@ -95,7 +95,30 @@ php artisan buruansae:user budi --role=staff                                    
 php artisan buruansae:user penyuluh1 --deactivate                                  # nonaktifkan (--activate untuk mengaktifkan)
 ```
 
-Kata sandi minimal 8 karakter berisi huruf dan angka. Akun hasil impor data lama wajib disetel ulang kata sandinya
+Kata sandi minimal 8 karakter berisi huruf dan angka. Email akun boleh kosong (petugas masuk dengan username).
+
+### Membuat banyak akun petugas sekaligus (dari Surat Perintah)
+
+Daftar petugas & kelompok binaannya disimpan sebagai CSV, satu baris per kelompok:
+
+```
+wilayah,nama,kecamatan,kelurahan,rw,kelompok
+Bojonegara,"Ahmad Wahyudin, SP., M.I.L",Sukajadi,Sukawarna,RW 03,Kebun Kita
+```
+
+```bash
+php artisan buruansae:impor-petugas petugas.csv --dry-run   # cek pencocokan kelompok dulu
+php artisan buruansae:impor-petugas petugas.csv             # buat akun & tugaskan kelompok
+```
+
+- Kelompok dicocokkan lewat kecamatan + kelurahan, lalu nama kelompok (persis, atau mirip di RW yang sama). Yang tidak
+  cocok tidak ditugaskan; daftarnya tampil di layar dan di `storage/app/private/impor-petugas-laporan-*.csv` untuk
+  ditugaskan manual dari menu Pengguna & petugas.
+- Akun baru: peran staf, username dari dua kata pertama nama tanpa gelar (`ahmadwahyudin`; ditambah angka bila sudah
+  dipakai), tanpa email, kata sandi sementara acak yang wajib diganti saat pertama masuk. Username & kata sandinya
+  ditulis ke `storage/app/private/akun-petugas-*.csv`: bagikan ke petugas, lalu **hapus file itu** dari server.
+- Akun yang sudah ada (nama sama) dipakai ulang tanpa mengubah kata sandinya, dan penugasan yang sudah ada tidak dihapus,
+  jadi perintah ini aman dijalankan lagi setelah CSV diperbaiki. Akun hasil impor data lama wajib disetel ulang kata sandinya
 karena format hash Myth/Auth berbeda (lihat `docs/DATABASE.md`).
 
 ## Teknologi
@@ -244,7 +267,7 @@ app/Http/Controllers/…              portal publik (Home, Sector, SectorVillage
 app/Http/Controllers/Admin/…        dashboard pengelola (Auth, Dashboard, FarmerGroup, Commodity, Production, Harvest, User, Activity, Profile)
 app/Policies/…                      hak akses per kelompok (staf hanya kelompok binaan); gate "admin" di AppServiceProvider
 app/Http/Requests/…                 validasi form (filter publik, login, form dashboard)
-app/Console/Commands/…              perintah buruansae:user (akun) & buruansae:bersihkan-kelompok (isian "0" data lama)
+app/Console/Commands/…              perintah buruansae:user (akun), buruansae:impor-petugas (akun petugas dari CSV) & buruansae:bersihkan-kelompok
 app/Support/…                       format angka/tanggal, penyimpanan foto, cache portal
 routes/web.php, admin.php, api.php  rute portal, dashboard (/admin), dan API
 config/buruansae.php                kontak DKPP & pengaturan peta

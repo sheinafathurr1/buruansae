@@ -29,7 +29,7 @@ class UserRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'username' => ['required', 'alpha_dash', 'max:30', Rule::unique('users', 'username')->ignore($target?->id)],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($target?->id)],
+            'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($target?->id)],
             'role' => ['required', Rule::enum(UserRole::class)],
             'is_active' => ['boolean'],
             // Kata sandi sementara: wajib untuk akun baru, opsional (setel ulang) saat mengubah.

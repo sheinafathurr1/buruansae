@@ -27,7 +27,7 @@
                 <x-form.input name="name" label="Nama lengkap" :value="old('name', $user->name)" required maxlength="255" class="sm:col-span-2" autocomplete="off" />
                 <x-form.input name="username" label="Username" :value="old('username', $user->username)" required maxlength="30" autocomplete="off"
                               autocapitalize="none" spellcheck="false" hint="Untuk login. Huruf, angka, - dan _ tanpa spasi." />
-                <x-form.input name="email" label="Email" type="email" :value="old('email', $user->email)" required maxlength="255" autocomplete="off" hint="Bisa juga dipakai untuk login." />
+                <x-form.input name="email" label="Email (opsional)" type="email" :value="old('email', $user->email)" maxlength="255" autocomplete="off" hint="Bisa juga dipakai untuk login." />
             </div>
         </section>
 

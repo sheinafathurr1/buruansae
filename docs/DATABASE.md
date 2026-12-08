@@ -9,6 +9,7 @@ database/migrations/2026_09_26_*                13 migration struktur baru
 database/migrations/2026_10_20_*                peran akun, kelompok binaan staf, pencatat data produksi
 database/migrations/2026_10_21_*                riwayat aktivitas pencatatan (activity_logs)
 database/migrations/2026_10_30_*                hapus kolom penyuluh/pendamping (diganti petugas yang ditugaskan)
+database/migrations/2026_12_08_*                email akun boleh kosong
 database/seeders/SectorSeeder.php               8 sektor (data acuan)
 database/seeders/RecipientCategorySeeder.php    10 kategori penerima (data acuan)
 database/seeders/DemoSeeder.php                 data contoh untuk lokal/staging
@@ -54,7 +55,7 @@ Perbedaan dari paket `newdb/` asli:
 | `processed_product_details` | Detail produk olahan: bahan dasar, merek, resep, uji lab, halal, PIRT |
 | `seedling_details` | Detail bibit: asal bibit |
 | `monthly_distribution_recaps` | Rekap distribusi bulanan per kelurahan |
-| `users` | Akun dashboard: `role` (`admin` / `staff`), `is_active`, `must_change_password` (kata sandi sementara dari admin), `last_login_at` |
+| `users` | Akun dashboard: `username`, `email` (opsional), `role` (`admin` / `staff`), `is_active`, `must_change_password` (kata sandi sementara dari admin), `last_login_at` |
 | `farmer_group_user` | Kelompok binaan staf (banyak ke banyak: satu kelompok boleh dipegang beberapa staf) |
 | `activity_logs` | Riwayat pencatatan per akun: `action` (catat/ubah data tanam, catat/ubah panen, hapus), sektor, produksi, kelompok, salinan nama komoditas & keterangan (mis. "8,5 kg") |
 

@@ -55,6 +55,20 @@ class UserManagementTest extends TestCase
         $this->assertEqualsCanonicalizing([$a->id, $b->id], $user->farmerGroups()->pluck('farmer_groups.id')->all());
     }
 
+    public function test_email_is_optional(): void
+    {
+        $this->post('/admin/pengguna', $this->userData(['email' => '']))->assertSessionHasNoErrors();
+        $this->assertNull(User::firstWhere('username', 'budi')->email);
+
+        $staff = User::firstWhere('username', 'budi');
+        $staff->update(['must_change_password' => false]);
+        $this->actingAs($staff)->put('/admin/profil', ['name' => 'Budi', 'email' => ''])->assertSessionHasNoErrors();
+        $this->assertNull($staff->fresh()->email);
+
+        // Akun tanpa email tetap bisa disetel ulang dari server.
+        $this->artisan('buruansae:user', ['username' => 'budi', '--password' => 'SandiBaru45'])->assertSuccessful();
+    }
+
     public function test_user_validation(): void
     {
         $this->post('/admin/pengguna', $this->userData([

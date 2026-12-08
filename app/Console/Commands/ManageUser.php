@@ -22,7 +22,7 @@ class ManageUser extends Command
 {
     protected $signature = 'buruansae:user
         {username : Username untuk login}
-        {--email= : Email (wajib untuk akun baru)}
+        {--email= : Email (opsional)}
         {--name= : Nama tampilan}
         {--password= : Kata sandi (jika kosong akan ditanyakan)}
         {--role= : admin atau staff (akun baru: admin)}
@@ -58,7 +58,7 @@ class ManageUser extends Command
             ['username' => $username, 'email' => $email, 'password' => $password],
             [
                 'username' => ['required', 'alpha_dash', 'max:30'],
-                'email' => ['required', 'email', 'max:255', 'unique:users,email'.($user ? ','.$user->id : '')],
+                'email' => ['nullable', 'email', 'max:255', 'unique:users,email'.($user ? ','.$user->id : '')],
                 'password' => ['required', Password::min(8)->letters()->numbers()],
             ],
         );
