@@ -125,7 +125,11 @@ php artisan buruansae:impor-petugas petugas.csv             # buat akun & tugask
   php artisan buruansae:sandi-sementara --sandi=rahasia   # satu kata sandi untuk semua (tidak disarankan)
   ```
 - Akun yang sudah ada (nama sama) dipakai ulang tanpa mengubah kata sandinya, dan penugasan yang sudah ada tidak dihapus,
-  jadi perintah ini aman dijalankan lagi setelah CSV diperbaiki. Akun hasil impor data lama wajib disetel ulang kata sandinya
+  jadi perintah ini aman dijalankan lagi setelah CSV diperbaiki.
+- Kelompok yang tercatat dobel di dashboard ditugaskan semua salinannya; ejaan kelurahan yang sedikit berbeda
+  (mis. "Cijawura" untuk CIJAURA) dikenali. Kolom opsional `id_kelompok` memaksa pilihan: id kelompok dashboard
+  (beberapa id dipisah spasi), atau `baru` untuk kelompok yang belum terdaftar, yang dibuat hanya bila perintah
+  dijalankan dengan `--buat-kelompok` (status keaktifan "belum diketahui"; tidak dibuat dua kali bila diulang). Akun hasil impor data lama wajib disetel ulang kata sandinya
 karena format hash Myth/Auth berbeda (lihat `docs/DATABASE.md`).
 
 ## Teknologi

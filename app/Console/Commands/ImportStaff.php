@@ -17,22 +17,26 @@ use Illuminate\Support\Str;
  * Membuat akun staf dan menugaskan kelompok binaannya dari daftar petugas
  * (mis. Surat Perintah Monitoring), satu baris per kelompok:
  *
- *     wilayah,nama,kecamatan,kelurahan,rw,kelompok
+ *     wilayah,nama,kecamatan,kelurahan,rw,kelompok[,id_kelompok]
  *
  *     php artisan buruansae:impor-petugas petugas.csv --dry-run   # cek pencocokan dulu
  *     php artisan buruansae:impor-petugas petugas.csv
  *
- * Kelompok dicocokkan ke data di dashboard lewat kecamatan + kelurahan, lalu
- * nama kelompok (persis, atau mirip di RW yang sama). Yang tidak cocok tidak
- * ditugaskan dan dicatat di laporan untuk ditugaskan manual. Akun yang sudah
- * ada (nama sama) dipakai ulang tanpa mengubah kata sandinya, jadi perintah
- * ini aman dijalankan lagi setelah CSV diperbaiki.
+ * Kelompok dicocokkan ke data di dashboard lewat kecamatan + kelurahan (ejaan
+ * kelurahan yang sedikit berbeda masih dikenali), lalu nama kelompok: persis
+ * (kelompok yang tercatat dobel ditugaskan semua salinannya), atau mirip di
+ * RW yang sama. Kolom opsional id_kelompok memaksa pilihan: satu/lebih id
+ * kelompok dashboard, atau "baru" untuk kelompok yang belum terdaftar (dibuat
+ * hanya dengan --buat-kelompok). Yang tidak cocok tidak ditugaskan dan dicatat
+ * di laporan. Akun yang sudah ada (nama sama) dipakai ulang tanpa mengubah kata
+ * sandinya, jadi perintah ini aman dijalankan lagi setelah CSV diperbaiki.
  */
 class ImportStaff extends Command
 {
     protected $signature = 'buruansae:impor-petugas
         {file : File CSV: wilayah,nama,kecamatan,kelurahan,rw,kelompok}
         {--dry-run : Hanya tampilkan hasil pencocokan, tanpa membuat akun}
+        {--buat-kelompok : Buat kelompok yang ditandai "baru" di kolom id_kelompok}
         {--force : Jalankan tanpa konfirmasi}';
 
     protected $description = 'Buat akun staf & tugaskan kelompok binaannya dari daftar petugas (CSV)';
@@ -47,6 +51,15 @@ class ImportStaff extends Command
 
     /** @var array<string, list<string>> kunci kecamatan|kelurahan per nama kelurahan */
     private array $villageKeysByName = [];
+
+    /** @var array<string, list<string>> kunci kecamatan|kelurahan per kecamatan */
+    private array $villageKeysByDistrict = [];
+
+    /** @var array<string, int> id kelurahan per kunci kecamatan|kelurahan */
+    private array $villageIds = [];
+
+    /** @var array<int, object> kelompok per id */
+    private array $groupsById = [];
 
     public function handle(): int
     {
@@ -71,7 +84,7 @@ class ImportStaff extends Command
                 'wilayah' => $rows->first()['wilayah'],
                 'user' => $user,
                 'username' => $username,
-                'groupIds' => $rows->pluck('group_id')->filter()->unique()->values()->all(),
+                'groupIds' => $rows->pluck('group_ids')->flatten()->unique()->values()->all(),
                 'rows' => $rows,
             ];
         });
@@ -90,7 +103,11 @@ class ImportStaff extends Command
             return self::FAILURE;
         }
 
+        $createdBefore = FarmerGroup::query()->count();
         $credentials = DB::transaction(fn () => $this->apply($plan));
+        if (($created = FarmerGroup::query()->count() - $createdBefore) > 0) {
+            $this->info("{$created} kelompok baru ditambahkan ke dashboard.");
+        }
 
         if ($credentials !== []) {
             $path = 'akun-petugas-'.now()->format('Ymd-His').'.csv';
@@ -125,6 +142,7 @@ class ImportStaff extends Command
             return null;
         }
 
+        $columns = in_array('id_kelompok', $header, true) ? [...self::COLUMNS, 'id_kelompok'] : self::COLUMNS;
         $rows = [];
         $line = 1;
         while (($values = fgetcsv($handle, escape: '')) !== false) {
@@ -136,7 +154,7 @@ class ImportStaff extends Command
             if ($row['nama'] === '' || $row['kelompok'] === '') {
                 continue;
             }
-            $rows[] = ['baris' => $line] + array_intersect_key($row, array_flip(self::COLUMNS));
+            $rows[] = ['baris' => $line] + array_intersect_key($row, array_flip($columns));
         }
         fclose($handle);
 
@@ -154,49 +172,108 @@ class ImportStaff extends Command
         $villages = Village::query()->with('district:id,name')->get(['id', 'name', 'district_id']);
         $keyById = [];
         foreach ($villages as $village) {
-            $key = self::norm($village->district?->name).'|'.self::norm($village->name);
+            $district = self::norm($village->district?->name);
+            $key = $district.'|'.self::norm($village->name);
             $keyById[$village->id] = $key;
+            $this->villageIds[$key] = $village->id;
             $this->villageKeysByName[self::norm($village->name)][] = $key;
+            $this->villageKeysByDistrict[$district][] = $key;
         }
 
         foreach (FarmerGroup::query()->get(['id', 'name', 'rw', 'village_id']) as $group) {
+            $item = (object) ['id' => $group->id, 'name' => $group->name, 'norm' => self::norm($group->name), 'rw' => $group->rw];
+            $this->groupsById[$group->id] = $item;
             if (isset($keyById[$group->village_id])) {
-                $this->groupsByVillage[$keyById[$group->village_id]][] = (object) [
-                    'id' => $group->id, 'name' => $group->name, 'norm' => self::norm($group->name), 'rw' => $group->rw,
-                ];
+                $this->groupsByVillage[$keyById[$group->village_id]][] = $item;
             }
         }
     }
 
+    /** Kunci kecamatan|kelurahan, termasuk ejaan kelurahan yang sedikit berbeda (Cijawura → CIJAURA). */
+    private function villageKey(array $row): ?string
+    {
+        $district = self::norm($row['kecamatan']);
+        $village = self::norm($row['kelurahan']);
+        $key = $district.'|'.$village;
+
+        if (isset($this->villageIds[$key])) {
+            return $key;
+        }
+
+        // Ejaan kecamatan berbeda: pakai nama kelurahan saja bila hanya ada satu di kota.
+        $byName = $this->villageKeysByName[$village] ?? [];
+        if (count($byName) === 1) {
+            return $byName[0];
+        }
+
+        $best = null;
+        $bestPercent = 0;
+        foreach ($this->villageKeysByDistrict[$district] ?? [] as $candidate) {
+            similar_text(Str::after($candidate, '|'), $village, $percent);
+            if ($percent > $bestPercent) {
+                [$best, $bestPercent] = [$candidate, $percent];
+            }
+        }
+
+        return $bestPercent >= self::SIMILARITY ? $best : null;
+    }
+
     /**
      * @param  array<string, string>  $row
-     * @return array{group_id: ?int, group_name: ?string, hasil: string}
+     * @return array{group_ids: list<int>, group_name: ?string, hasil: string, new: ?array}
      */
     private function match(array $row): array
     {
-        $none = fn (string $why) => ['group_id' => null, 'group_name' => null, 'hasil' => $why];
+        $none = fn (string $why, ?string $hint = null) => ['group_ids' => [], 'group_name' => $hint, 'hasil' => $why, 'new' => null];
+        $found = fn (Collection $groups, string $how) => [
+            'group_ids' => $groups->pluck('id')->values()->all(),
+            'group_name' => $groups->pluck('name')->unique()->implode(' | '),
+            'hasil' => $how,
+            'new' => null,
+        ];
 
-        $key = self::norm($row['kecamatan']).'|'.self::norm($row['kelurahan']);
-        if (! isset($this->groupsByVillage[$key])) {
-            // Ejaan kecamatan berbeda: pakai nama kelurahan saja bila hanya ada satu di kota.
-            $candidates = $this->villageKeysByName[self::norm($row['kelurahan'])] ?? [];
-            if (count($candidates) !== 1) {
-                return $none('kelurahan tidak ditemukan');
+        $explicit = mb_strtolower(trim($row['id_kelompok'] ?? ''));
+        if ($explicit !== '' && $explicit !== 'baru') {
+            if (! preg_match('/^\d+(?:[\s;,|]+\d+)*$/', $explicit)) {
+                return $none('id_kelompok tidak valid');
             }
-            $key = $candidates[0];
+            $groups = collect(preg_split('/[\s;,|]+/', $explicit))->map(fn ($id) => $this->groupsById[(int) $id] ?? null);
+
+            return $groups->contains(null) ? $none('id_kelompok tidak ada di dashboard') : $found($groups, 'id dari CSV');
+        }
+
+        $key = $this->villageKey($row);
+        if ($key === null) {
+            return $none('kelurahan tidak ditemukan');
         }
 
         $groups = collect($this->groupsByVillage[$key] ?? []);
         $name = self::norm($row['kelompok']);
         $rw = preg_match('/\d+/', $row['rw'], $m) ? (int) $m[0] : null;
-        $found = fn ($group, $how) => ['group_id' => $group->id, 'group_name' => $group->name, 'hasil' => $how];
 
         $exact = $groups->where('norm', $name);
-        if ($exact->count() > 1 && $rw !== null) {
-            $exact = $exact->where('rw', $rw);
+        if ($exact->isNotEmpty()) {
+            $sameRw = $rw === null ? collect() : $exact->where('rw', $rw);
+            $pick = match (true) {
+                $sameRw->isNotEmpty() => $sameRw,
+                $exact->count() === 1 => $exact,
+                // Tercatat dobel tanpa RW / dengan RW yang sama: salinan dari kelompok yang sama.
+                $exact->pluck('rw')->unique()->count() === 1 => $exact,
+                default => null,
+            };
+
+            if ($pick === null) {
+                return $none('cek: nama sama di beberapa RW', $exact->map(fn ($g) => "{$g->name} (RW {$g->rw})")->implode(' | '));
+            }
+
+            // Kelompok yang tercatat dobel di dashboard: semua salinannya ditugaskan.
+            return $found($pick->values(), $pick->count() > 1 ? 'cocok (tercatat dobel)' : 'cocok');
         }
-        if ($exact->count() === 1) {
-            return $found($exact->first(), 'cocok');
+
+        if ($explicit === 'baru') {
+            return ['group_ids' => [], 'group_name' => null, 'hasil' => 'kelompok baru', 'new' => [
+                'key' => $key.'|'.$name, 'village_id' => $this->villageIds[$key], 'rw' => $rw, 'name' => $row['kelompok'],
+            ]];
         }
 
         if ($rw === null) {
@@ -211,12 +288,12 @@ class ImportStaff extends Command
                 || (strlen($name) >= 4 && (str_contains($group->norm, $name) || str_contains($name, $group->norm)));
         });
         if ($similar->count() === 1) {
-            return $found($similar->first(), 'mirip');
+            return $found($similar->values(), 'mirip');
         }
 
         // Nama berbeda: jangan ditugaskan otomatis, cukup sarankan bila RW-nya hanya punya satu kelompok.
         if ($sameRw->count() === 1) {
-            return ['group_id' => null, 'group_name' => $sameRw->first()->name, 'hasil' => 'cek: nama beda, RW sama'];
+            return $none('cek: nama beda, RW sama', $sameRw->first()->name);
         }
 
         return $none('tidak ditemukan');
@@ -244,13 +321,16 @@ class ImportStaff extends Command
 
     private function summarize(Collection $plan, array $matches): void
     {
-        $count = collect($matches)->countBy(fn ($m) => $m['group_id'] ? 'ditugaskan' : 'tidak');
+        $create = (bool) $this->option('buat-kelompok');
+        $assignable = fn ($m) => $m['group_ids'] !== [] || ($create && $m['new']);
+        $count = collect($matches)->countBy(fn ($m) => $assignable($m) ? 'ditugaskan' : 'tidak');
+        $newGroups = collect($matches)->pluck('new')->filter()->unique('key');
 
         $this->table(
             ['Petugas', 'Wilayah', 'Username', 'Akun', 'Kelompok cocok'],
             $plan->map(fn ($p) => [
                 $p->name, $p->wilayah, $p->username, $p->user ? 'sudah ada' : 'baru',
-                count($p->groupIds).' / '.$p->rows->count(),
+                $p->rows->filter($assignable)->count().' / '.$p->rows->count(),
             ])->values()->all(),
         );
 
@@ -260,7 +340,13 @@ class ImportStaff extends Command
             $count['ditugaskan'] ?? 0, $count['tidak'] ?? 0,
         ));
 
-        $unmatched = collect($matches)->whereNull('group_id');
+        if ($newGroups->isNotEmpty()) {
+            $create
+                ? $this->info("{$newGroups->count()} kelompok bertanda \"baru\" akan ditambahkan ke dashboard lalu ditugaskan.")
+                : $this->warn("{$newGroups->count()} kelompok bertanda \"baru\" belum terdaftar di dashboard. Tambahkan --buat-kelompok untuk membuatnya.");
+        }
+
+        $unmatched = collect($matches)->reject($assignable);
         if ($unmatched->isNotEmpty()) {
             $this->newLine();
             $this->warn('Belum cocok (tugaskan manual dari menu Pengguna & petugas setelah impor):');
@@ -274,6 +360,7 @@ class ImportStaff extends Command
     private function apply(Collection $plan): array
     {
         $credentials = [];
+        $created = [];
 
         foreach ($plan as $p) {
             $user = $p->user;
@@ -292,8 +379,19 @@ class ImportStaff extends Command
                 $credentials[] = [$p->name, $p->wilayah, $p->username, $password, count($p->groupIds)];
             }
 
+            $groupIds = $p->groupIds;
+            if ($this->option('buat-kelompok')) {
+                foreach ($p->rows->pluck('new')->filter() as $new) {
+                    // Satu kelompok baru bisa dipegang beberapa petugas: dibuat sekali saja.
+                    $created[$new['key']] ??= FarmerGroup::create([
+                        'village_id' => $new['village_id'], 'rw' => $new['rw'], 'name' => $new['name'], 'is_active' => null,
+                    ])->id;
+                    $groupIds[] = $created[$new['key']];
+                }
+            }
+
             // Penugasan yang sudah ada tidak dihapus.
-            $user->farmerGroups()->syncWithoutDetaching($p->groupIds);
+            $user->farmerGroups()->syncWithoutDetaching($groupIds);
         }
 
         return $credentials;
@@ -306,7 +404,7 @@ class ImportStaff extends Command
             ['baris', 'wilayah', 'nama', 'kecamatan', 'kelurahan', 'rw', 'kelompok', 'hasil', 'kelompok_di_dashboard', 'id_kelompok'],
             array_map(fn ($m) => [
                 $m['baris'], $m['wilayah'], $m['nama'], $m['kecamatan'], $m['kelurahan'], $m['rw'], $m['kelompok'],
-                $m['hasil'], $m['group_name'] ?? '', $m['group_id'] ?? '',
+                $m['hasil'], $m['group_name'] ?? '', implode(' ', $m['group_ids']),
             ], $matches),
         ));
 

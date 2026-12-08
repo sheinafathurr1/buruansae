@@ -126,6 +126,53 @@ class ImportStaffTest extends TestCase
         $this->assertSame(5, $dewi->farmerGroups()->count(), 'Penugasan manual tidak dihapus.');
     }
 
+    public function test_follow_up_csv_with_ids_duplicates_spelling_and_new_groups(): void
+    {
+        $buahbatu = District::factory()->create(['name' => 'BUAHBATU']);
+        $cijaura = Village::factory()->for($buahbatu)->create(['name' => 'CIJAURA']);
+        $ratu = FarmerGroup::factory()->for($cijaura)->create(['name' => 'Pokbun Ratu', 'rw' => 13]);
+        $kencana = FarmerGroup::factory()->for($cijaura)->create(['name' => 'KWT Kencana Arum', 'rw' => 9]);
+        // Tercatat dobel di dashboard (data lama).
+        $teratai = FarmerGroup::factory()->count(2)->for($cijaura)->create(['name' => 'Teratai', 'rw' => 6]);
+        // Nama sama di dua RW berbeda: jangan ditebak.
+        FarmerGroup::factory()->for($cijaura)->create(['name' => 'Mawar', 'rw' => 1]);
+        FarmerGroup::factory()->for($cijaura)->create(['name' => 'Mawar', 'rw' => 2]);
+
+        file_put_contents($this->csv, implode("\n", [
+            'wilayah,nama,kecamatan,kelurahan,rw,kelompok,id_kelompok',
+            'Gedebage,Yongki Dendadipura,Buah Batu,Cijawura,RW 09,KWT Kencana Arum,',          // ejaan kelurahan beda
+            'Gedebage,Yongki Dendadipura,Buah Batu,Cijawura,RW 06,Teratai,',                   // dobel → semua
+            "Gedebage,Yongki Dendadipura,Buah Batu,Cijawura,RW 13,Ratu,{$ratu->id}",            // id eksplisit
+            'Gedebage,Yongki Dendadipura,Buah Batu,Cijawura,RW 05,Kebun Baru,baru',            // belum terdaftar
+            'Gedebage,Suhana,Buah Batu,Cijawura,RW 05,Kebun Baru,baru',                        // kelompok baru yang sama
+            'Gedebage,Suhana,Buah Batu,Cijawura,RW 03,Mawar,',
+            'Gedebage,Suhana,Buah Batu,Cijawura,RW 13,Ratu,99999',
+        ]));
+
+        $this->artisan('buruansae:impor-petugas', ['file' => $this->csv, '--dry-run' => true])
+            ->expectsOutputToContain('3 bisa ditugaskan, 4 perlu ditugaskan manual')
+            ->expectsOutputToContain('1 kelompok bertanda "baru" belum terdaftar di dashboard. Tambahkan --buat-kelompok')
+            ->expectsOutputToContain('cek: nama sama di beberapa RW')
+            ->expectsOutputToContain('id_kelompok tidak ada di dashboard')
+            ->assertSuccessful();
+
+        $this->artisan('buruansae:impor-petugas', ['file' => $this->csv, '--buat-kelompok' => true, '--force' => true])
+            ->expectsOutputToContain('1 kelompok baru ditambahkan ke dashboard.')
+            ->assertSuccessful();
+
+        $new = FarmerGroup::firstWhere('name', 'Kebun Baru');
+        $this->assertSame([$cijaura->id, 5, null], [$new->village_id, $new->rw, $new->is_active]);
+        $this->assertEqualsCanonicalizing(
+            [$kencana->id, ...$teratai->pluck('id'), $ratu->id, $new->id],
+            User::firstWhere('name', 'Yongki Dendadipura')->farmerGroups()->pluck('farmer_groups.id')->all(),
+        );
+        $this->assertSame([$new->id], User::firstWhere('name', 'Suhana')->farmerGroups()->pluck('farmer_groups.id')->all());
+
+        // Dijalankan lagi: kelompok baru tidak dibuat dua kali.
+        $this->artisan('buruansae:impor-petugas', ['file' => $this->csv, '--buat-kelompok' => true, '--force' => true])->assertSuccessful();
+        $this->assertSame(1, FarmerGroup::where('name', 'Kebun Baru')->count());
+    }
+
     public function test_invalid_files_are_rejected(): void
     {
         $this->artisan('buruansae:impor-petugas', ['file' => '/tidak/ada.csv'])->assertFailed();
