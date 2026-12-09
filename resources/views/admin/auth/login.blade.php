@@ -6,6 +6,7 @@
     <meta name="robots" content="noindex, nofollow">
     <title>Masuk · Dashboard Pengelola Buruan SAE</title>
     <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="32x32">
+    @include('partials.pwa-staff-head')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-white">

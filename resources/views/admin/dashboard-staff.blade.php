@@ -12,6 +12,8 @@
         </p>
     </div>
 
+    @include('admin.partials.install-app')
+
     @if ($stats['groups'] === 0)
         <div class="card">
             <x-empty-state title="Belum ada kelompok binaan" icon="heroicon-o-user-group">

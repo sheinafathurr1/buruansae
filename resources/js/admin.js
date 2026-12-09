@@ -1,5 +1,13 @@
 import { initSearchableSelects } from './searchable-select';
 
+// Tawaran "pasang aplikasi" dari browser (Chrome/Edge Android & desktop) ditahan, lalu ditampilkan
+// lewat kartu di Ringkasan (installApp) agar petugas tahu aplikasinya bisa dipasang.
+window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    window.buruansaeInstallPrompt = event;
+    window.dispatchEvent(new Event('buruansae:installable'));
+});
+
 const numberFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 });
 const pad = (n) => String(n).padStart(2, '0');
 const toIsoDate = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -116,11 +124,48 @@ function groupPicker() {
     };
 }
 
+/** Kartu "Pasang aplikasi" di Ringkasan: tombol pasang (Android/Chrome) atau petunjuk iPhone. */
+function installApp() {
+    const storage = {
+        get: () => { try { return localStorage.getItem('buruansae-install-dismissed') === '1'; } catch { return false; } },
+        set: () => { try { localStorage.setItem('buruansae-install-dismissed', '1'); } catch { /* mode privat */ } },
+    };
+
+    return {
+        canPrompt: Boolean(window.buruansaeInstallPrompt),
+        ios: /iphone|ipad|ipod/i.test(navigator.userAgent),
+        installed: window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
+        dismissed: storage.get(),
+
+        get visible() {
+            return !this.installed && !this.dismissed && (this.canPrompt || this.ios);
+        },
+        init() {
+            window.addEventListener('buruansae:installable', () => { this.canPrompt = true; });
+            window.addEventListener('appinstalled', () => { this.installed = true; });
+        },
+        async install() {
+            const prompt = window.buruansaeInstallPrompt;
+            if (!prompt) return;
+            prompt.prompt();
+            const { outcome } = await prompt.userChoice;
+            window.buruansaeInstallPrompt = null;
+            this.canPrompt = false;
+            if (outcome === 'accepted') this.installed = true;
+        },
+        dismiss() {
+            this.dismissed = true;
+            storage.set();
+        },
+    };
+}
+
 document.addEventListener('alpine:init', () => {
     window.Alpine.data('productionForm', productionForm);
     window.Alpine.data('harvestForm', harvestForm);
     window.Alpine.data('passwordGenerator', passwordGenerator);
     window.Alpine.data('groupPicker', groupPicker);
+    window.Alpine.data('installApp', installApp);
 });
 
 initSearchableSelects();

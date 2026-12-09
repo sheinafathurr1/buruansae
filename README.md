@@ -132,6 +132,22 @@ php artisan buruansae:impor-petugas petugas.csv             # buat akun & tugask
   dijalankan dengan `--buat-kelompok` (status keaktifan "belum diketahui"; tidak dibuat dua kali bila diulang). Akun hasil impor data lama wajib disetel ulang kata sandinya
 karena format hash Myth/Auth berbeda (lihat `docs/DATABASE.md`).
 
+## Aplikasi di ponsel (PWA)
+
+Portal dan dashboard bisa dipasang di layar utama ponsel sebagai aplikasi:
+
+| Aplikasi | Dibuka dari | Membuka | Manifest |
+|---|---|---|---|
+| **Buruan SAE** | portal publik | beranda | `/manifest.webmanifest` |
+| **Buruan SAE Petugas** (ikon berlatar hijau tua) | halaman masuk / dashboard | `/admin` | `/admin/manifest.webmanifest` |
+
+- Android (Chrome/Edge): Ringkasan dashboard menampilkan kartu **Pasang aplikasi**; di portal, browser menawarkan
+  "Instal aplikasi" sendiri. iPhone (Safari): kartu yang sama menjelaskan **Bagikan → Tambahkan ke Layar Utama**.
+- `public/sw.js` menyimpan tampilan (CSS/JS/font hasil build) dan gambar di ponsel agar cepat dibuka. **Halaman selalu
+  diambil dari server** (data dashboard tidak disimpan di ponsel); tanpa koneksi tampil `public/offline.html`, yang
+  otomatis memuat ulang begitu koneksi kembali. Form (POST) dan API tidak melewati cache.
+- Butuh HTTPS (atau `localhost`). Ubah `VERSION` di `public/sw.js` bila daftar file yang disimpan berubah.
+
 ## Teknologi
 
 - Laravel 12, PHP 8.3+ (lockfile dikunci ke platform PHP 8.3)

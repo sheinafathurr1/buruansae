@@ -16,6 +16,7 @@
     <title>{{ $title ? $title.' · ' : '' }}Dashboard Pengelola Buruan SAE</title>
     <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="32x32">
     <link rel="icon" type="image/png" sizes="192x192" href="{{ asset('images/brand/icon-192.png') }}">
+    @include('partials.pwa-staff-head')
     {{-- admin.js sebelum app.js: komponen Alpine admin didaftarkan pada event alpine:init. --}}
     @vite(['resources/css/app.css', 'resources/js/admin.js', 'resources/js/app.js', ...$scripts])
 </head>

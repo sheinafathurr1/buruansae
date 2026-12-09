@@ -5,6 +5,8 @@
         <p class="mt-1 text-sm text-slate-600">Catat data tanam dan panen kelompok Buruan SAE. Perubahan langsung tampil di portal publik.</p>
     </div>
 
+    @include('admin.partials.install-app')
+
     <section aria-labelledby="ringkasan-title" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <h2 id="ringkasan-title" class="sr-only">Ringkasan</h2>
         <x-stat-tile label="Kelompok aktif" :value="format_number($stats['active_groups'], 0)" icon="user-group" tone="success">

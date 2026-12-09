@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\StorageImageController;
+use App\Http\Controllers\WebManifestController;
 use App\Http\Middleware\EnsurePasswordIsChanged;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\SecurityHeaders;
@@ -18,6 +19,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
         // Di luar grup "web": gambar tidak perlu sesi/cookie.
         then: function () {
+            // Manifest PWA: tanpa sesi/cookie, dan bisa diambil browser sebelum login.
+            Route::get('manifest.webmanifest', [WebManifestController::class, 'portal'])->name('manifest.portal');
+            Route::get('admin/manifest.webmanifest', [WebManifestController::class, 'staff'])->name('manifest.staff');
+
             Route::get('storage/images/{path}', StorageImageController::class)
                 ->where('path', '(?:[A-Za-z0-9_-]+/)?[A-Za-z0-9_-]+\.(?:jpe?g|png|webp|gif)')
                 ->name('storage.image');
