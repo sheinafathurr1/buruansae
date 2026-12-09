@@ -19,12 +19,13 @@ class Commodity extends Model
     /** Folder gambar komoditas di disk "public" (sama dengan aplikasi lama: storage/images). */
     public const IMAGE_DIRECTORY = 'images';
 
-    protected $fillable = ['sector_id', 'name', 'growing_days', 'image'];
+    protected $fillable = ['sector_id', 'name', 'growing_days', 'multi_harvest', 'image'];
 
     protected function casts(): array
     {
         return [
             'growing_days' => 'integer',
+            'multi_harvest' => 'boolean',
         ];
     }
 

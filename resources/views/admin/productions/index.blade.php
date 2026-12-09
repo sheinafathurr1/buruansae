@@ -4,7 +4,15 @@
         'all' => 'Semua',
         'pending' => 'Belum '.$term,
         'late' => 'Terlambat',
+        'ongoing' => 'Masih dipanen',
         'harvested' => 'Sudah '.$term,
+        'failed' => 'Gagal '.$term,
+    ];
+    // Tab yang jarang dipakai disembunyikan bila kosong (olahan hasil tidak dipanen bertahap).
+    $tabs = array_filter($tabs, fn ($label, $key) => ! in_array($key, ['ongoing', 'failed'], true) || $counts[$key] > 0 || $status === $key, ARRAY_FILTER_USE_BOTH);
+    $lossTones = [
+        App\Enums\HarvestOutcome::PartialLoss->value => 'bg-amber-50 text-amber-800 ring-amber-200',
+        App\Enums\HarvestOutcome::TotalLoss->value => 'bg-red-50 text-red-700 ring-red-200',
     ];
     $query = array_filter(['q' => $search, 'commodity' => $commodityId, 'district' => $districtId]);
     $today = today();
@@ -37,6 +45,7 @@
                            'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50' => $status !== $key,
                        ])>
                         @if ($key === 'late')<x-heroicon-m-exclamation-triangle :class="$status !== $key ? 'size-4 text-red-600' : 'size-4'" aria-hidden="true" />@endif
+                        @if ($key === 'failed')<x-heroicon-m-bug-ant :class="$status !== $key ? 'size-4 text-amber-600' : 'size-4'" aria-hidden="true" />@endif
                         {{ $label }}
                         <span @class(['num rounded-full px-2 py-0.5 text-xs', 'bg-brand-950 text-white' => $status === $key, 'bg-slate-100 text-slate-600' => $status !== $key])>{{ format_number($counts[$key], 0) }}</span>
                     </a>
@@ -129,11 +138,27 @@
                                     <td class="num text-right whitespace-nowrap" data-label="{{ $sector->initialQuantityLabel() }}">{{ $production->initial_quantity !== null ? format_quantity($production->initial_quantity, $sector->initialQuantityUnit(), 2) : '–' }}</td>
                                 @endif
                                 <td class="whitespace-nowrap" data-label="{{ $sector->harvestTerm() }}">
-                                    @if ($state === 'harvested')
-                                        <span class="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-800 ring-1 ring-brand-200">
-                                            <x-heroicon-m-check-circle class="size-3.5" aria-hidden="true" /> Sudah {{ $term }}
+                                    @if ($state === 'harvested' || $state === 'ongoing')
+                                        @if ($state === 'harvested')
+                                            <span class="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-800 ring-1 ring-brand-200">
+                                                <x-heroicon-m-check-circle class="size-3.5" aria-hidden="true" /> Sudah {{ $term }}
+                                            </span>
+                                        @else
+                                            <span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-800 ring-1 ring-teal-200">
+                                                <x-heroicon-m-arrow-path class="size-3.5" aria-hidden="true" /> Masih dipanen
+                                            </span>
+                                        @endif
+                                        @if ($production->harvest_outcome?->isLoss())
+                                            <span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold ring-1 {{ $lossTones[$production->harvest_outcome->value] }}">{{ $production->harvest_outcome === App\Enums\HarvestOutcome::TotalLoss ? 'Gagal total' : 'Ada gagal '.$term }}</span>
+                                        @endif
+                                        <span class="mt-1 block text-xs text-slate-600">
+                                            @if ($production->harvest_count > 1)
+                                                {{ $production->harvest_count }}× {{ $term }} · total {{ format_quantity($production->harvest_quantity, $unit) }}
+                                                <span class="block">terakhir {{ format_date($production->last_harvest_date) }}</span>
+                                            @else
+                                                {{ format_date($production->harvest_date) }} · {{ format_quantity($production->harvest_quantity, $unit) }}
+                                            @endif
                                         </span>
-                                        <span class="mt-1 block text-xs text-slate-600">{{ format_date($production->harvest_date) }} · {{ format_quantity($production->harvest_quantity, $unit) }}</span>
                                     @elseif ($state === 'late')
                                         <span class="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-red-200">
                                             <x-heroicon-m-exclamation-triangle class="size-3.5" aria-hidden="true" /> Terlambat
@@ -151,18 +176,30 @@
                                     @endif
                                 </td>
                                 <td class="table-actions text-right whitespace-nowrap">
-                                    <a href="{{ route('admin.productions.harvest.edit', [$sector, $production]) }}"
-                                       @class(['inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-semibold', 'bg-brand-700 text-white hover:bg-brand-800' => $state !== 'harvested', 'text-brand-700 hover:bg-brand-50' => $state === 'harvested'])>
-                                        <x-heroicon-o-archive-box-arrow-down class="size-4" aria-hidden="true" />
-                                        {{ $state === 'harvested' ? 'Ubah '.$term : 'Catat '.$term }}
-                                    </a>
+                                    <div class="flex w-full flex-wrap gap-1 md:ml-auto md:w-44 md:justify-end">
+                                    @if ($state === 'harvested')
+                                        <a href="{{ route('admin.productions.harvest.index', [$sector, $production]) }}" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+                                            <x-heroicon-o-archive-box class="size-4" aria-hidden="true" /> Data {{ $term }}
+                                        </a>
+                                    @else
+                                        <a href="{{ route('admin.productions.harvest.create', [$sector, $production]) }}" class="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-2.5 py-1.5 text-sm font-semibold text-white hover:bg-brand-800">
+                                            <x-heroicon-o-archive-box-arrow-down class="size-4" aria-hidden="true" />
+                                            Catat {{ $term }}@if ($state === 'ongoing') ke-{{ $production->harvest_count + 1 }}@endif
+                                        </a>
+                                        @if ($state === 'ongoing')
+                                            <a href="{{ route('admin.productions.harvest.index', [$sector, $production]) }}" class="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+                                                <x-heroicon-o-list-bullet class="size-4" aria-hidden="true" /> Riwayat<span class="sr-only"> {{ $term }}</span>
+                                            </a>
+                                        @endif
+                                    @endif
                                     <a href="{{ route('admin.productions.edit', [$sector, $production]) }}" class="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100">
                                         <x-heroicon-o-pencil-square class="size-4" aria-hidden="true" /> Ubah<span class="sr-only"> data tanam</span>
                                     </a>
                                     @can('delete', $production)
                                         <x-admin.delete-button :action="route('admin.productions.destroy', [$sector, $production])"
-                                            :confirm="'Hapus data '.display_name($production->commodity->name).' milik '.$production->farmerGroup->name.'? Data panen & penyalurannya ikut terhapus.'" />
+                                            :confirm="'Hapus data '.display_name($production->commodity->name).' milik '.$production->farmerGroup->name.'? Semua catatan panen & penyalurannya ikut terhapus.'" />
                                     @endcan
+                                    </div>
                                 </td>
                             </tr>
                         @endforeach

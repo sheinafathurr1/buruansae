@@ -34,12 +34,13 @@ Fitur sama dengan aplikasi CodeIgniter `buruansae-dashboard`, disesuaikan dengan
 | Menu | URL | Isi |
 |---|---|---|
 | Masuk / keluar | `/admin/masuk` | Login dengan username **atau** email |
-| Ringkasan | `/admin` | Angka ringkas, kartu input per sektor (berjalan / terlambat / panen bulan ini), daftar siklus yang perlu dicatat panennya |
-| Data produksi | `/admin/produksi/{sektor}` | Per sektor (8 sektor, termasuk Pembibitan): daftar dengan tab Semua / Belum panen / Terlambat / Sudah panen, pencarian kelompok, filter komoditas & kecamatan |
+| Ringkasan | `/admin` | Angka ringkas, kartu input per sektor (berjalan / terlambat / kali panen bulan ini), daftar siklus yang perlu dicatat panennya |
+| Data produksi | `/admin/produksi/{sektor}` | Per sektor (8 sektor, termasuk Pembibitan): daftar dengan tab Semua / Belum panen / Terlambat / Masih dipanen / Sudah panen / Gagal panen, pencarian kelompok, filter komoditas & kecamatan |
 | Tambah / ubah data tanam | `…/tambah`, `…/{id}/ubah` | Kelompok (dengan info petugas, kelurahan, kecamatan), komoditas, kategori tanam, jumlah, perkiraan panen. **Perkiraan tanggal panen dihitung otomatis** dari tanggal tanam + durasi tanam komoditas. Ikan/ternak: pakan. Olahan hasil: bahan dasar, merek, resep, PIRT, halal, uji lab. Pembibitan: asal bibit |
-| Data panen / produksi | `…/{id}/panen` | Tanggal panen, foto hasil, penyaluran per kategori (jumlah, KK, orang), harga jual. **Jumlah panen = total konsumsi pribadi + dibagikan + dijual** (sama dengan perubahan terakhir di aplikasi lama). Ikan/ternak: jumlah ekor. Buah: pemupukan |
+| Data panen / produksi | `…/{id}/panen` | Daftar tiap kali panen satu data tanam (panen ke-1, ke-2, …), total hasil dibanding perkiraan, status **masih dipanen / selesai** (bisa ditandai selesai atau dibuka lagi), ringkasan gagal panen |
+| Catat / ubah panen | `…/{id}/panen/catat`, `…/{id}/panen/{panen}/ubah` | Tanggal panen, foto (wajib untuk panen pertama), **kondisi panen: normal / gagal sebagian / gagal total** dengan penyebab (hama, penyakit, cuaca ekstrem, banjir, kekeringan, dicuri, lainnya), perkiraan hasil yang hilang & keterangan, penyaluran per kategori (jumlah, KK, orang), harga jual, dan **apakah masih akan dipanen lagi** (cabai, tomat, pohon buah). **Jumlah panen = total konsumsi pribadi + dibagikan + dijual** (sama dengan perubahan terakhir di aplikasi lama); gagal total = 0 tanpa penyaluran. Ikan/ternak: jumlah ekor. Buah: pemupukan |
 | Kelompok | `/admin/kelompok` | Tambah/ubah/hapus kelompok: kelurahan, RW, petugas (staf) yang bertanggung jawab, ketua, kontak, lahan, status keaktifan, foto lahan & ketua |
-| Komoditas | `/admin/komoditas` | Tambah/ubah/hapus komoditas per sektor dengan durasi tanam dan gambar (gambar tampil di portal publik) |
+| Komoditas | `/admin/komoditas` | Tambah/ubah/hapus komoditas per sektor dengan durasi tanam, tanda **dipanen berkali-kali** (pilihan awal form panen), dan gambar (gambar tampil di portal publik) |
 | Aktivitas petugas | `/admin/aktivitas` | Riwayat pencatatan (catat/ubah data tanam, catat/ubah panen, hapus) per akun, dengan filter petugas, jenis, dan tanggal, plus ringkasan per petugas: tanam dicatat, panen dicatat, perubahan, dihapus |
 | Pengguna & petugas | `/admin/pengguna` | Akun admin & staf: peran, status aktif, kata sandi sementara, kelompok binaan staf (cari, pilih per kecamatan) |
 | Profil | `/admin/profil` | Ubah nama, email, dan kata sandi sendiri |
@@ -50,7 +51,7 @@ Fitur sama dengan aplikasi CodeIgniter `buruansae-dashboard`, disesuaikan dengan
 |---|---|---|
 | Ringkasan | Seluruh kota, ditambah pemantauan petugas (kelompok tanpa petugas; per staf: tanam & panen yang dicatat bulan ini, panen terlambat) dan aktivitas terbaru | Hanya kelompok binaannya: daftar kelompok dengan status, siklus yang perlu dicatat panennya |
 | Data tanam, panen, penyaluran | Semua kelompok | Hanya kelompok binaan; kelompok lain tidak terlihat |
-| Hapus data produksi | Semua | Hanya data yang ia catat sendiri |
+| Hapus data produksi / catatan panen | Semua | Hanya data yang ia catat sendiri |
 | Profil kelompok | Tambah, ubah, hapus | Ubah kelompok binaan, kecuali nama & wilayah (kelurahan, RW) |
 | Komoditas, Pengguna, Aktivitas petugas | Ya | Tidak ada akses |
 
@@ -190,13 +191,14 @@ jalankan `npm install` lalu `npm run dev` (selama mengembangkan) atau `npm run b
 php artisan test
 ```
 
-98 pengujian (unit + fitur) memakai SQLite in-memory, antara lain:
+132 pengujian (unit + fitur) memakai SQLite in-memory, antara lain:
 
 - **Portal**: perhitungan dashboard terhadap data yang totalnya dihitung manual (termasuk kelompok yang sudah dihapus
   & sektor lain yang tidak boleh ikut terhitung), validasi filter, semua halaman, API peta, header keamanan.
 - **Dashboard**: login (username/email, akun nonaktif, pembatasan percobaan), CRUD kelompok & komoditas (termasuk foto),
-  input tanam per sektor, input panen (total = jumlah penyaluran, validasi tanggal/foto/harga), hapus data, dan
-  pengosongan cache portal setelah data berubah.
+  input tanam per sektor, input panen (total = jumlah penyaluran, validasi tanggal/foto/harga), panen bertahap
+  (panen ke-2 dst., tandai selesai/buka lagi, hapus panen menghitung ulang ringkasan), gagal panen sebagian/total,
+  statistik per tanggal tiap kali panen, hapus data, dan pengosongan cache portal setelah data berubah.
 - **Peran**: staf tidak bisa melihat, mengisi, mengubah, atau menghapus data kelompok lain (termasuk lewat URL/form
   yang diubah), hanya menghapus data yang ia catat, tidak bisa mengubah nama/wilayah kelompok atau membuka menu admin;
   akses mengikuti penugasan terbaru; menu Pengguna (kata sandi sementara, penugasan, admin tidak bisa mengunci diri);
@@ -266,6 +268,11 @@ php artisan up
   (sama seperti hak akses sebelumnya). Setelah itu buat akun staf dan kelompok binaannya dari menu Pengguna & petugas.
 - Pembaruan yang menghapus kolom penyuluh & pendamping kelompok (diganti petugas yang ditugaskan): **backup database
   dulu** sebelum `migrate`, karena isi kedua kolom itu ikut terhapus. Nama lamanya tetap ada di database aplikasi lama.
+- Pembaruan panen bertahap & gagal panen (migration `2026_12_09_000100_add_multiple_harvests_and_crop_failure`):
+  **backup database dulu** sebelum `migrate`. Migration membuat tabel `harvests`, memindahkan setiap panen yang
+  sudah tercatat menjadi panen ke-1 (ditandai selesai), dan mengaitkan penyalurannya. Total hasil di portal tidak
+  berubah. Komoditas buah dan sayuran seperti cabai/tomat/terong otomatis ditandai "dipanen berkali-kali"; periksa
+  di menu Komoditas.
 - Database hasil impor data lama yang belum dibersihkan: jalankan sekali `php artisan buruansae:bersihkan-kelompok`
   (lihat [`docs/DATABASE.md`](docs/DATABASE.md#isian-0-di-data-kelompok)).
 - `git reset --hard` membuang perubahan file yang tidak di-commit di server. Isi `.env`, `storage/` (unggahan), dan
@@ -307,7 +314,7 @@ app/Enums/SectorType.php            8 sektor: slug URL ↔ kode sektor di DB, la
 app/Enums/UserRole.php              peran akun: admin, staff
 app/Services/SectorDashboard.php    angka dashboard sektor publik (query agregat)
 app/Services/HomeStatistics.php     angka ringkas beranda (di-cache, dikosongkan otomatis saat data berubah)
-app/Services/ProductionRecorder.php simpan data tanam, panen & penyaluran, hapus (dashboard pengelola)
+app/Services/ProductionRecorder.php simpan data tanam, tiap kali panen (termasuk gagal panen) & penyaluran, ringkasan panen, hapus
 app/Http/Controllers/…              portal publik (Home, Sector, SectorVillage, News, Map, Api/Location)
 app/Http/Controllers/Admin/…        dashboard pengelola (Auth, Dashboard, FarmerGroup, Commodity, Production, Harvest, User, Activity, Profile)
 app/Policies/…                      hak akses per kelompok (staf hanya kelompok binaan); gate "admin" di AppServiceProvider

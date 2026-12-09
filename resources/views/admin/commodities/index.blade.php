@@ -56,7 +56,12 @@
                                                 <x-heroicon-o-photo class="size-5 text-slate-400" aria-hidden="true" />
                                             @endif
                                         </span>
-                                        <span class="font-semibold text-slate-900">{{ display_name($commodity->name) }}</span>
+                                        <span>
+                                            <span class="font-semibold text-slate-900">{{ display_name($commodity->name) }}</span>
+                                            @if ($commodity->multi_harvest)
+                                                <span class="block text-xs text-teal-700">Dipanen berkali-kali</span>
+                                            @endif
+                                        </span>
                                     </div>
                                 </td>
                                 <td data-label="Sektor">{{ $commodity->sector->name }}</td>

@@ -13,7 +13,7 @@
             dari {{ format_number($stats['groups'], 0) }} kelompok terdaftar
         </x-stat-tile>
         <x-stat-tile label="Siklus berjalan" :value="format_number($stats['running'], 0)" icon="clock" tone="info">
-            belum dicatat panennya
+            belum panen atau masih dipanen lagi
         </x-stat-tile>
         <x-stat-tile label="Terlambat panen" :value="format_number($stats['late'], 0)" icon="exclamation-triangle" :tone="$stats['late'] > 0 ? 'critical' : 'neutral'" :badge="$stats['late'] > 0 ? 'Perlu dicek' : null">
             melewati perkiraan tanggal panen

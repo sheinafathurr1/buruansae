@@ -55,8 +55,13 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'active', 'password.
             Route::get('/{production}/ubah', [ProductionController::class, 'edit'])->name('edit');
             Route::put('/{production}', [ProductionController::class, 'update'])->name('update');
             Route::delete('/{production}', [ProductionController::class, 'destroy'])->name('destroy');
-            Route::get('/{production}/panen', [HarvestController::class, 'edit'])->name('harvest.edit');
-            Route::put('/{production}/panen', [HarvestController::class, 'update'])->name('harvest.update');
+            Route::get('/{production}/panen', [HarvestController::class, 'index'])->name('harvest.index');
+            Route::get('/{production}/panen/catat', [HarvestController::class, 'create'])->name('harvest.create');
+            Route::post('/{production}/panen', [HarvestController::class, 'store'])->name('harvest.store');
+            Route::put('/{production}/panen/selesai', [HarvestController::class, 'complete'])->name('harvest.complete');
+            Route::get('/{production}/panen/{harvest}/ubah', [HarvestController::class, 'edit'])->name('harvest.edit');
+            Route::put('/{production}/panen/{harvest}', [HarvestController::class, 'update'])->name('harvest.update');
+            Route::delete('/{production}/panen/{harvest}', [HarvestController::class, 'destroy'])->name('harvest.destroy');
         });
 
     Route::get('/profil', [ProfileController::class, 'edit'])->name('profile.edit');

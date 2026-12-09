@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 class HomeStatistics
 {
     // Naikkan versinya bila isi angka berubah bentuk, supaya cache lama di server tidak terbaca.
-    public const CACHE_KEY = 'home.statistics.v2';
+    public const CACHE_KEY = 'home.statistics.v3';
 
     public const CACHE_TTL_SECONDS = 600;
 
@@ -51,7 +51,9 @@ class HomeStatistics
         // di data lama (mis. tahun 0026 atau 2925).
         $allTime = ['2015-01-01', Carbon::today()->toDateString()];
 
-        $harvests = fn () => DB::table('productions as p')
+        // Tiap kali panen (cabai yang dipanen tiap minggu terhitung di bulan masing-masing).
+        $harvests = fn () => DB::table('harvests as h')
+            ->join('productions as p', 'p.id', '=', 'h.production_id')
             ->join('commodities as c', 'c.id', '=', 'p.commodity_id')
             ->join('sectors as s', 's.id', '=', 'c.sector_id')
             ->join('farmer_groups as g', 'g.id', '=', 'p.farmer_group_id')
@@ -59,19 +61,20 @@ class HomeStatistics
 
         $beneficiaries = fn (array $range) => (int) DB::table('distributions as dist')
             ->join('recipient_categories as rc', 'rc.id', '=', 'dist.recipient_category_id')
-            ->join('productions as p', 'p.id', '=', 'dist.production_id')
+            ->join('harvests as h', 'h.id', '=', 'dist.harvest_id')
+            ->join('productions as p', 'p.id', '=', 'h.production_id')
             ->join('farmer_groups as g', 'g.id', '=', 'p.farmer_group_id')
             ->whereNull('g.deleted_at')
             ->whereNotIn('rc.code', ['KP', 'DIJUAL'])
-            ->whereBetween('p.harvest_date', $range)
+            ->whereBetween('h.harvest_date', $range)
             ->sum('dist.person_count');
 
-        $harvestKg = $harvests()->where('s.harvest_unit', 'kg')->whereBetween('p.harvest_date', $yearRange)->sum('p.harvest_quantity');
-        $harvestKgTotal = $harvests()->where('s.harvest_unit', 'kg')->whereBetween('p.harvest_date', $allTime)->sum('p.harvest_quantity');
+        $harvestKg = $harvests()->where('s.harvest_unit', 'kg')->whereBetween('h.harvest_date', $yearRange)->sum('h.quantity');
+        $harvestKgTotal = $harvests()->where('s.harvest_unit', 'kg')->whereBetween('h.harvest_date', $allTime)->sum('h.quantity');
         // Rentang data: abaikan panen yang tercatat sebelum tanggal tanamnya (salah ketik tahun).
-        $period = $harvests()->whereBetween('p.harvest_date', $allTime)
-            ->where(fn ($q) => $q->whereNull('p.start_date')->orWhereColumn('p.harvest_date', '>=', 'p.start_date'))
-            ->selectRaw('MIN(p.harvest_date) AS first_date, MAX(p.harvest_date) AS last_date')
+        $period = $harvests()->whereBetween('h.harvest_date', $allTime)
+            ->where(fn ($q) => $q->whereNull('p.start_date')->orWhereColumn('h.harvest_date', '>=', 'p.start_date'))
+            ->selectRaw('MIN(h.harvest_date) AS first_date, MAX(h.harvest_date) AS last_date')
             ->first();
 
         $monthlyHarvest = $this->monthlyHarvest($harvests, $allTime, $period?->first_date, $period?->last_date);
@@ -133,8 +136,8 @@ class HomeStatistics
 
         // substr() pada tanggal berlaku sama di MariaDB dan SQLite.
         $totals = $harvests()->where('s.harvest_unit', 'kg')
-            ->whereBetween('p.harvest_date', [$first->toDateString(), $allTime[1]])
-            ->selectRaw('substr(p.harvest_date, 1, 7) AS month, SUM(p.harvest_quantity) AS total')
+            ->whereBetween('h.harvest_date', [$first->toDateString(), $allTime[1]])
+            ->selectRaw('substr(h.harvest_date, 1, 7) AS month, SUM(h.quantity) AS total')
             ->groupBy('month')
             ->pluck('total', 'month');
 

@@ -154,10 +154,20 @@
                         </p>
                         <p class="mt-2 text-sm text-ink-soft">
                             {{ $term === 'Produksi' ? 'Sudah diproduksi' : 'Sudah dipanen' }}: {{ format_number($summary['harvest']['cycles'], 0) }} siklus oleh {{ format_number($summary['harvest']['groups'], 0) }} kelompok
+                            @if ($summary['harvest']['harvests'] > $summary['harvest']['cycles'])
+                                ({{ format_number($summary['harvest']['harvests'], 0) }} kali {{ $termLower }})
+                            @endif
                             @if ($sector->tracksHeadCount() && $summary['harvest']['heads'] > 0)
                                 · {{ format_number($summary['harvest']['heads'], 0) }} ekor
                             @endif
                         </p>
+                        @if ($summary['losses']['harvests'] > 0)
+                            <p class="mt-1 text-sm text-ink-soft">
+                                {{ 'Termasuk '.format_number($summary['losses']['harvests'], 0).' catatan gagal '.$termLower
+                                    .($summary['losses']['total'] > 0 ? ' ('.format_number($summary['losses']['total'], 0).' gagal total)' : '')
+                                    .($summary['losses']['lost'] > 0 ? '; perkiraan hasil yang hilang ± '.format_quantity($summary['losses']['lost'], $unit) : '') }}.
+                            </p>
+                        @endif
                     </div>
                     @if ($selectedCommodity?->image_url)
                         <img src="{{ $selectedCommodity->image_url }}" alt="{{ display_name($selectedCommodity->name) }}" class="arch aspect-[4/5] w-24 shrink-0 object-cover ring-4 ring-white sm:w-28">

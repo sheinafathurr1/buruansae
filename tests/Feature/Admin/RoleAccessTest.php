@@ -98,7 +98,8 @@ class RoleAccessTest extends TestCase
         $this->get("/admin/produksi/vegetable/{$other->id}/ubah")->assertForbidden();
         $this->put("/admin/produksi/vegetable/{$other->id}", $this->plantingData($this->otherGroup))->assertForbidden();
         $this->get("/admin/produksi/vegetable/{$other->id}/panen")->assertForbidden();
-        $this->put("/admin/produksi/vegetable/{$other->id}/panen", ['harvest_date' => '2026-06-14', 'distributions' => ['KP' => ['quantity' => '4']]])
+        $this->get("/admin/produksi/vegetable/{$other->id}/panen/catat")->assertForbidden();
+        $this->post("/admin/produksi/vegetable/{$other->id}/panen", ['harvest_date' => '2026-06-14', 'harvest_completed' => '1', 'distributions' => ['KP' => ['quantity' => '4']]])
             ->assertForbidden();
         $this->delete("/admin/produksi/vegetable/{$other->id}")->assertForbidden();
 
@@ -143,8 +144,9 @@ class RoleAccessTest extends TestCase
         $production = $this->production($this->ownGroup, $this->admin);
 
         $this->actingAs($this->staff)
-            ->put("/admin/produksi/vegetable/{$production->id}/panen", [
+            ->post("/admin/produksi/vegetable/{$production->id}/panen", [
                 'harvest_date' => '2026-06-14',
+                'harvest_completed' => '1',
                 'photo' => UploadedFile::fake()->image('panen.jpg'),
                 'distributions' => ['KP' => ['quantity' => '4']],
             ])
@@ -153,6 +155,7 @@ class RoleAccessTest extends TestCase
         $production->refresh();
         $this->assertSame($this->admin->id, $production->created_by);
         $this->assertSame($this->staff->id, $production->updated_by);
+        $this->assertSame($this->staff->id, $production->harvests()->sole()->created_by);
 
         $this->get("/admin/produksi/vegetable/{$production->id}/ubah")->assertOk()
             ->assertSee('Dicatat oleh')->assertSee('Admin DKPP')->assertSee('terakhir diubah oleh')->assertSee('Staf Sukajadi');

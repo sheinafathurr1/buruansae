@@ -49,10 +49,19 @@ function productionForm(state, groups, growingDays) {
 }
 
 /** Form panen: total panen = jumlah seluruh penyaluran. */
-function harvestForm(quantities) {
+function harvestForm(quantities, outcome = 'normal') {
     return {
         quantities,
+        outcome,
+        /** Gagal total: tidak ada hasil yang dimanfaatkan, penyaluran disembunyikan. */
+        get totalLoss() {
+            return this.outcome === 'total_loss';
+        },
         get total() {
+            if (this.totalLoss) {
+                return 0;
+            }
+
             return Object.values(this.quantities).reduce((sum, value) => sum + (parseFloat(value) || 0), 0);
         },
         get totalLabel() {

@@ -25,7 +25,7 @@ final class ImageStore
      * file baru dihapus bila tidak ada baris lain yang masih memakainya.
      */
     private const REFERENCES = [
-        Production::IMAGE_DIRECTORY => ['productions' => ['image']],
+        Production::IMAGE_DIRECTORY => ['productions' => ['image'], 'harvests' => ['image']],
         Commodity::IMAGE_DIRECTORY => ['commodities' => ['image']],
         // Termasuk kelompok yang di-soft delete: fotonya kembali bila dipulihkan.
         FarmerGroup::PHOTO_DIRECTORY => ['farmer_groups' => ['land_photo', 'leader_photo']],

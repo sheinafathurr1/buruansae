@@ -26,19 +26,28 @@ class DashboardController extends Controller
         $today = Carbon::today();
         $monthStart = $today->copy()->startOfMonth()->toDateString();
 
-        // Hitungan per sektor dalam satu query.
-        $perSector = DB::table('productions as p')
+        // Hitungan per sektor: siklus dari productions, panen bulan ini dari harvests (tiap kali panen).
+        $productions = fn () => DB::table('productions as p')
             ->join('commodities as c', 'c.id', '=', 'p.commodity_id')
             ->join('sectors as s', 's.id', '=', 'c.sector_id')
             ->join('farmer_groups as g', 'g.id', '=', 'p.farmer_group_id')
             ->whereNull('g.deleted_at')
             ->when(! $user->isAdmin(), fn ($q) => $q->whereIn('p.farmer_group_id', $user->assignedGroupIdsQuery()))
             ->groupBy('s.code')
-            ->select('s.code')
-            ->selectRaw('SUM(CASE WHEN p.harvest_date IS NULL THEN 1 ELSE 0 END) AS running')
+            ->select('s.code');
+
+        // Berjalan = belum selesai: belum panen, atau masih akan dipanen lagi.
+        $perSector = $productions()
+            ->selectRaw('SUM(CASE WHEN p.harvest_completed = 0 THEN 1 ELSE 0 END) AS running')
             ->selectRaw('SUM(CASE WHEN p.harvest_date IS NULL AND p.estimated_harvest_date < ? THEN 1 ELSE 0 END) AS late', [$today->toDateString()])
-            ->selectRaw('SUM(CASE WHEN p.harvest_date >= ? THEN 1 ELSE 0 END) AS harvested_this_month', [$monthStart])
-            ->selectRaw('COALESCE(SUM(CASE WHEN p.harvest_date >= ? AND s.harvest_unit = ? THEN p.harvest_quantity ELSE 0 END), 0) AS kg_this_month', [$monthStart, 'kg'])
+            ->get()
+            ->keyBy('code');
+
+        $harvestsThisMonth = $productions()
+            ->join('harvests as h', 'h.production_id', '=', 'p.id')
+            ->where('h.harvest_date', '>=', $monthStart)
+            ->selectRaw('COUNT(*) AS harvests')
+            ->selectRaw('COALESCE(SUM(CASE WHEN s.harvest_unit = ? THEN h.quantity ELSE 0 END), 0) AS kg', ['kg'])
             ->get()
             ->keyBy('code');
 
@@ -46,7 +55,7 @@ class DashboardController extends Controller
             'type' => $type,
             'running' => (int) ($perSector[$type->code()]->running ?? 0),
             'late' => (int) ($perSector[$type->code()]->late ?? 0),
-            'harvested_this_month' => (int) ($perSector[$type->code()]->harvested_this_month ?? 0),
+            'harvested_this_month' => (int) ($harvestsThisMonth[$type->code()]->harvests ?? 0),
         ]);
 
         $lateProductions = Production::query()
@@ -67,7 +76,7 @@ class DashboardController extends Controller
                 'groups' => (clone $groups)->count(),
                 'running' => $sectors->sum('running'),
                 'late' => $sectors->sum('late'),
-                'kg_this_month' => (float) $perSector->sum('kg_this_month'),
+                'kg_this_month' => (float) $harvestsThisMonth->sum('kg'),
             ],
             'sectors' => $sectors,
             'lateProductions' => $lateProductions,
@@ -129,7 +138,7 @@ class DashboardController extends Controller
             ->managedBy($user)
             ->with(['village:id,name,district_id', 'village.district:id,name'])
             ->withCount([
-                'productions as running_count' => fn (Builder $q) => $q->whereNull('harvest_date'),
+                'productions as running_count' => fn (Builder $q) => $q->where('harvest_completed', false),
                 'productions as late_count' => $late,
                 'productions as updated_this_month' => fn (Builder $q) => $q->where('updated_at', '>=', $monthStart),
             ])

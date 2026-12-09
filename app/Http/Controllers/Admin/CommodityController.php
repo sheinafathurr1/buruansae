@@ -46,7 +46,7 @@ class CommodityController extends Controller
 
     public function store(CommodityRequest $request): RedirectResponse
     {
-        $data = $request->safe()->only(['sector_id', 'name', 'growing_days']);
+        $data = $request->safe()->only(['sector_id', 'name', 'growing_days']) + ['multi_harvest' => $request->boolean('multi_harvest')];
 
         if ($request->hasFile('image')) {
             $data['image'] = ImageStore::store($request->file('image'), Commodity::IMAGE_DIRECTORY);
@@ -67,7 +67,7 @@ class CommodityController extends Controller
 
     public function update(CommodityRequest $request, Commodity $commodity): RedirectResponse
     {
-        $data = $request->safe()->only(['sector_id', 'name', 'growing_days']);
+        $data = $request->safe()->only(['sector_id', 'name', 'growing_days']) + ['multi_harvest' => $request->boolean('multi_harvest')];
 
         if ((int) $commodity->sector_id !== (int) $data['sector_id'] && $commodity->productions()->exists()) {
             return back()->withInput()->withErrors(['sector_id' => 'Sektor tidak bisa diubah karena komoditas ini sudah dipakai data produksi.']);

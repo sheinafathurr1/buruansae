@@ -61,13 +61,19 @@ class ActivityLogTest extends TestCase
         return Production::latest('id')->first();
     }
 
-    private function harvest(Production $production, string $quantity): void
+    /** Catat panen baru, atau ubah panen pertamanya bila $update. */
+    private function harvest(Production $production, string $quantity, bool $update = false): void
     {
-        $this->put("/admin/produksi/vegetable/{$production->id}/panen", [
+        $data = [
             'harvest_date' => '2026-06-14',
+            'harvest_completed' => '1',
             'photo' => UploadedFile::fake()->image('panen.jpg'),
             'distributions' => ['KP' => ['quantity' => $quantity]],
-        ])->assertSessionHasNoErrors();
+        ];
+
+        $update
+            ? $this->put("/admin/produksi/vegetable/{$production->id}/panen/{$production->harvests()->value('id')}", $data)->assertSessionHasNoErrors()
+            : $this->post("/admin/produksi/vegetable/{$production->id}/panen", $data)->assertSessionHasNoErrors();
     }
 
     public function test_each_recording_step_is_logged_with_its_author(): void
@@ -84,7 +90,7 @@ class ActivityLogTest extends TestCase
             'estimated_harvest_quantity' => '15.5',
         ])->assertSessionHasNoErrors();
         $this->harvest($production, '4');
-        $this->harvest($production, '6.5');
+        $this->harvest($production, '6.5', update: true);
         $this->delete("/admin/produksi/vegetable/{$production->id}")->assertRedirect();
 
         $logs = ActivityLog::orderBy('id')->get();
@@ -117,7 +123,7 @@ class ActivityLogTest extends TestCase
             ->assertSee('Aktivitas terbaru')
             ->assertSeeInOrder(['Rina Kartika', 'Catat panen', 'Kangkung', '4 kg', 'Buruan SAE Binaan'])
             ->assertSee('Catat data tanam')
-            ->assertSee(route('admin.productions.harvest.edit', ['vegetable', $production->id]), false);
+            ->assertSee(route('admin.productions.harvest.index', ['vegetable', $production->id]), false);
     }
 
     public function test_activity_page_summarises_and_filters_per_staff(): void

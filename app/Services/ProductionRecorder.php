@@ -3,10 +3,12 @@
 namespace App\Services;
 
 use App\Enums\ActivityAction;
+use App\Enums\HarvestOutcome;
 use App\Enums\InputType;
 use App\Enums\SectorType;
 use App\Models\ActivityLog;
 use App\Models\Commodity;
+use App\Models\Harvest;
 use App\Models\Production;
 use App\Models\RecipientCategory;
 use App\Models\Sector;
@@ -15,6 +17,7 @@ use App\Support\ImageStore;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Pencatatan siklus produksi dari dashboard pengelola (tanam → panen).
@@ -23,6 +26,10 @@ use Illuminate\Support\Facades\DB;
  * "data panen" diisi terpisah. Jumlah panen = total seluruh penyaluran
  * (konsumsi pribadi + dibagikan + dijual), sesuai perubahan terakhir di
  * aplikasi lama.
+ *
+ * Satu data tanam bisa dipanen berkali-kali (cabai, tomat, pohon buah): tiap
+ * kali panen satu baris harvests, termasuk catatan gagal panen. Kolom
+ * harvest_* di productions adalah ringkasannya (refreshSummary()).
  *
  * Setiap pencatatan masuk ke riwayat aktivitas (activity_logs) atas nama akun
  * yang login, untuk memantau kinerja petugas.
@@ -53,36 +60,59 @@ class ProductionRecorder
         });
     }
 
-    /** @param  array<string, mixed>  $data  hasil HarvestRequest::validated() */
-    public function recordHarvest(SectorType $sector, Production $production, array $data, ?UploadedFile $photo): Production
+    /**
+     * Simpan satu kali panen (baru bila $harvest null), lalu perbarui ringkasan
+     * panen di data tanamnya.
+     *
+     * @param  array<string, mixed>  $data  hasil HarvestRequest::validated()
+     */
+    public function recordHarvest(SectorType $sector, Production $production, array $data, ?UploadedFile $photo, ?Harvest $harvest = null): Harvest
     {
         $newImage = $photo ? ImageStore::store($photo, Production::IMAGE_DIRECTORY) : null;
-        $oldImage = $production->image;
-        $action = $production->harvest_date === null ? ActivityAction::HarvestRecorded : ActivityAction::HarvestUpdated;
+        $oldImage = $harvest?->image;
+        $action = $harvest === null ? ActivityAction::HarvestRecorded : ActivityAction::HarvestUpdated;
+        $harvest ??= new Harvest(['production_id' => $production->id]);
 
         try {
-            DB::transaction(function () use ($sector, $production, $data, $newImage, $action) {
-                $this->syncDistributions($sector, $production, $data['distributions'] ?? []);
+            DB::transaction(function () use ($sector, $production, $data, $newImage, $action, $harvest) {
+                $outcome = HarvestOutcome::tryFrom($data['outcome'] ?? '') ?? HarvestOutcome::Normal;
+                $totalLoss = $outcome === HarvestOutcome::TotalLoss;
+
+                $harvest->fill([
+                    'harvest_date' => $data['harvest_date'],
+                    'head_count' => $sector->tracksHeadCount() && ! $totalLoss ? ($data['harvest_head_count'] ?? null) : null,
+                    'selling_price' => $totalLoss ? null : ($data['selling_price'] ?? null),
+                    'outcome' => $outcome,
+                    'loss_cause' => $outcome->isLoss() ? $data['loss_cause'] : null,
+                    'lost_quantity' => $outcome->isLoss() ? self::nullableNumber($data['lost_quantity'] ?? null) : null,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+
+                if ($newImage) {
+                    $harvest->image = $newImage;
+                }
+
+                $harvest->save();
+
+                if ($totalLoss) {
+                    // Tidak ada hasil yang bisa dimanfaatkan → tidak ada penyaluran.
+                    $harvest->distributions()->delete();
+                } else {
+                    $this->syncDistributions($sector, $harvest, $data['distributions'] ?? []);
+                }
+
+                $harvest->update(['quantity' => round((float) $harvest->distributions()->sum('quantity'), 3)]);
 
                 if ($sector->tracksFertilizer()) {
                     $this->syncInput($production, InputType::Fertilizer, $data['fertilizer'] ?? []);
                 }
 
-                $production->fill([
-                    'harvest_date' => $data['harvest_date'],
-                    'harvest_quantity' => round((float) $production->distributions()->sum('quantity'), 3),
-                    'harvest_head_count' => $sector->tracksHeadCount() ? $data['harvest_head_count'] : $production->harvest_head_count,
-                    'selling_price' => $data['selling_price'] ?? null,
-                ]);
-
-                if ($newImage) {
-                    $production->image = $newImage;
+                if (array_key_exists('harvest_completed', $data)) {
+                    $production->harvest_completed = (bool) $data['harvest_completed'];
                 }
 
-                $production->save();
-
-                $unit = Sector::query()->where('code', $sector->code())->value('harvest_unit');
-                ActivityLog::record($action, $sector, $production, Format::quantity($production->harvest_quantity, $unit));
+                $this->refreshSummary($production);
+                ActivityLog::record($action, $sector, $production, $this->harvestDetail($sector, $production, $harvest));
             });
         } catch (\Throwable $e) {
             ImageStore::delete($newImage, Production::IMAGE_DIRECTORY);
@@ -94,20 +124,80 @@ class ProductionRecorder
             ImageStore::delete($oldImage, Production::IMAGE_DIRECTORY);
         }
 
-        return $production;
+        return $harvest;
+    }
+
+    public function deleteHarvest(SectorType $sector, Harvest $harvest): void
+    {
+        $production = $harvest->production;
+        $image = $harvest->image;
+
+        DB::transaction(function () use ($sector, $production, $harvest) {
+            ActivityLog::record(ActivityAction::HarvestDeleted, $sector, $production, $this->harvestDetail($sector, $production, $harvest));
+            // Penyalurannya ikut terhapus (cascadeOnDelete).
+            $harvest->delete();
+            $this->refreshSummary($production);
+        });
+
+        ImageStore::delete($image, Production::IMAGE_DIRECTORY);
     }
 
     public function delete(SectorType $sector, Production $production): void
     {
-        $image = $production->image;
+        $images = $production->harvests()->whereNotNull('image')->pluck('image')
+            ->push($production->image)->filter()->unique();
 
         DB::transaction(function () use ($sector, $production) {
             ActivityLog::record(ActivityAction::ProductionDeleted, $sector, $production, $this->plantingDetail($sector, $production));
-            // distributions, production_inputs, dan detail ikut terhapus (cascadeOnDelete).
+            // harvests, distributions, production_inputs, dan detail ikut terhapus (cascadeOnDelete).
             $production->delete();
         });
 
-        ImageStore::delete($image, Production::IMAGE_DIRECTORY);
+        $images->each(fn (string $image) => ImageStore::delete($image, Production::IMAGE_DIRECTORY));
+    }
+
+    /** Tandai tanaman selesai berproduksi (tidak dipanen lagi), atau buka lagi. */
+    public function setHarvestCompleted(SectorType $sector, Production $production, bool $completed): void
+    {
+        DB::transaction(function () use ($sector, $production, $completed) {
+            $production->update(['harvest_completed' => $completed]);
+            ActivityLog::record(ActivityAction::HarvestUpdated, $sector, $production, $completed ? 'Ditandai selesai' : 'Dibuka lagi: masih dipanen');
+        });
+    }
+
+    /**
+     * Salin ringkasan semua panen ke data tanam: panen pertama & terakhir,
+     * jumlah panen, total hasil/ekor/harga, kondisi, dan foto terbaru.
+     */
+    public function refreshSummary(Production $production): void
+    {
+        $summary = $production->harvests()->toBase()
+            ->selectRaw('COUNT(*) AS harvest_count, MIN(harvest_date) AS first_date, MAX(harvest_date) AS last_date')
+            ->selectRaw('SUM(quantity) AS quantity, SUM(head_count) AS heads, SUM(selling_price) AS price')
+            ->selectRaw('SUM(CASE WHEN outcome = ? THEN 1 ELSE 0 END) AS total_losses', [HarvestOutcome::TotalLoss->value])
+            ->selectRaw('SUM(CASE WHEN outcome <> ? THEN 1 ELSE 0 END) AS losses', [HarvestOutcome::Normal->value])
+            ->first();
+
+        $count = (int) $summary->harvest_count;
+        $outcome = match (true) {
+            $count === 0 => null,
+            (int) $summary->total_losses === $count => HarvestOutcome::TotalLoss,
+            (int) $summary->losses > 0 => HarvestOutcome::PartialLoss,
+            default => HarvestOutcome::Normal,
+        };
+
+        $production->fill([
+            'harvest_count' => $count,
+            'harvest_date' => $count ? substr((string) $summary->first_date, 0, 10) : null,
+            'last_harvest_date' => $count ? substr((string) $summary->last_date, 0, 10) : null,
+            'harvest_quantity' => $count ? round((float) $summary->quantity, 3) : null,
+            'harvest_head_count' => $summary->heads,
+            'selling_price' => $summary->price !== null ? (int) $summary->price : null,
+            'harvest_outcome' => $outcome,
+            'harvest_completed' => $count > 0 && $production->harvest_completed,
+            'image' => $production->harvests()->whereNotNull('image')
+                ->orderByDesc('harvest_date')->orderByDesc('id')->value('image'),
+        ])->save();
     }
 
     /** Perkiraan tanggal panen = tanggal tanam + durasi tanam komoditas. */
@@ -118,6 +208,31 @@ class ProductionRecorder
         }
 
         return Carbon::parse($startDate)->addDays($growingDays)->toDateString();
+    }
+
+    /**
+     * Keterangan riwayat panen, mis. "8,5 kg", "Panen ke-2 · 8,5 kg",
+     * atau "Gagal total (banjir)".
+     */
+    private function harvestDetail(SectorType $sector, Production $production, Harvest $harvest): string
+    {
+        $parts = [];
+        $number = $production->harvests()->chronological()->pluck('id')->search($harvest->id) + 1;
+
+        if ($production->harvest_count > 1 || $number > 1) {
+            $parts[] = strtolower($sector->harvestTerm()) === 'panen' ? "Panen ke-{$number}" : "Produksi ke-{$number}";
+        }
+
+        if ($harvest->outcome !== HarvestOutcome::TotalLoss) {
+            $unit = Sector::query()->where('code', $sector->code())->value('harvest_unit');
+            $parts[] = Format::quantity($harvest->quantity, $unit);
+        }
+
+        if ($loss = $harvest->lossSummary()) {
+            $parts[] = $harvest->outcome === HarvestOutcome::TotalLoss ? $loss : lcfirst($loss);
+        }
+
+        return Str::limit(implode(' · ', $parts), 150, '…');
     }
 
     /** Keterangan riwayat, mis. "120 tanaman". */
@@ -195,13 +310,13 @@ class ProductionRecorder
     }
 
     /**
-     * Simpan penyaluran per kategori. Kategori yang tidak ada di form sektor ini
-     * (mis. rekap data lama) dibiarkan apa adanya; kategori form yang
-     * dikosongkan dihapus.
+     * Simpan penyaluran satu kali panen per kategori. Kategori yang tidak ada di
+     * form sektor ini (mis. rekap data lama) dibiarkan apa adanya; kategori form
+     * yang dikosongkan dihapus.
      *
      * @param  array<string, array{quantity?: ?string, household_count?: ?string, person_count?: ?string}>  $rows
      */
-    private function syncDistributions(SectorType $sector, Production $production, array $rows): void
+    private function syncDistributions(SectorType $sector, Harvest $harvest, array $rows): void
     {
         $categories = RecipientCategory::query()
             ->whereIn('code', $sector->recipientCategoryCodes())
@@ -216,12 +331,15 @@ class ProductionRecorder
             ];
 
             if (array_filter($values, fn ($v) => $v !== null && (float) $v > 0) === []) {
-                $production->distributions()->where('recipient_category_id', $categoryId)->delete();
+                $harvest->distributions()->where('recipient_category_id', $categoryId)->delete();
 
                 continue;
             }
 
-            $production->distributions()->updateOrCreate(['recipient_category_id' => $categoryId], $values);
+            $harvest->distributions()->updateOrCreate(
+                ['recipient_category_id' => $categoryId],
+                $values + ['production_id' => $harvest->production_id],
+            );
         }
     }
 

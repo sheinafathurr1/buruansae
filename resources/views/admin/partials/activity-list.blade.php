@@ -12,9 +12,9 @@
 <ul class="divide-y divide-slate-100">
     @foreach ($activities as $log)
         @php
-            $harvestAction = in_array($log->action, [ActivityAction::HarvestRecorded, ActivityAction::HarvestUpdated], true);
+            $harvestAction = in_array($log->action, [ActivityAction::HarvestRecorded, ActivityAction::HarvestUpdated, ActivityAction::HarvestDeleted], true);
             $link = $log->production_id && $log->sector
-                ? route($harvestAction ? 'admin.productions.harvest.edit' : 'admin.productions.edit', [$log->sector, $log->production_id])
+                ? route($harvestAction ? 'admin.productions.harvest.index' : 'admin.productions.edit', [$log->sector, $log->production_id])
                 : null;
         @endphp
         <li class="flex gap-3 px-5 py-3.5">

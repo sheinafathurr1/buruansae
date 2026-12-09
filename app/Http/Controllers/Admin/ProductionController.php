@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\HarvestOutcome;
 use App\Enums\SectorType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ProductionRequest;
@@ -25,7 +26,8 @@ use Illuminate\View\View;
  */
 class ProductionController extends Controller
 {
-    public const STATUSES = ['all', 'pending', 'late', 'harvested'];
+    /** pending/late: belum panen; ongoing: sudah panen, masih dipanen lagi; harvested: selesai; failed: ada gagal panen. */
+    public const STATUSES = ['all', 'pending', 'late', 'ongoing', 'harvested', 'failed'];
 
     public function __construct(private readonly ProductionRecorder $recorder) {}
 
@@ -52,13 +54,17 @@ class ProductionController extends Controller
             ->selectRaw('COUNT(*) AS total_count')
             ->selectRaw('SUM(CASE WHEN harvest_date IS NULL THEN 1 ELSE 0 END) AS pending_count')
             ->selectRaw('SUM(CASE WHEN harvest_date IS NULL AND estimated_harvest_date < ? THEN 1 ELSE 0 END) AS late_count', [$today])
-            ->selectRaw('SUM(CASE WHEN harvest_date IS NOT NULL THEN 1 ELSE 0 END) AS harvested_count')
+            ->selectRaw('SUM(CASE WHEN harvest_date IS NOT NULL AND harvest_completed = 0 THEN 1 ELSE 0 END) AS ongoing_count')
+            ->selectRaw('SUM(CASE WHEN harvest_date IS NOT NULL AND harvest_completed = 1 THEN 1 ELSE 0 END) AS harvested_count')
+            ->selectRaw('SUM(CASE WHEN harvest_outcome IN (?, ?) THEN 1 ELSE 0 END) AS failed_count', [HarvestOutcome::PartialLoss->value, HarvestOutcome::TotalLoss->value])
             ->first();
 
         $productions = $base()
             ->when($status === 'pending', fn ($q) => $q->whereNull('harvest_date'))
             ->when($status === 'late', fn ($q) => $q->whereNull('harvest_date')->where('estimated_harvest_date', '<', $today))
-            ->when($status === 'harvested', fn ($q) => $q->whereNotNull('harvest_date'))
+            ->when($status === 'ongoing', fn ($q) => $q->whereNotNull('harvest_date')->where('harvest_completed', false))
+            ->when($status === 'harvested', fn ($q) => $q->whereNotNull('harvest_date')->where('harvest_completed', true))
+            ->when($status === 'failed', fn ($q) => $q->whereIn('harvest_outcome', [HarvestOutcome::PartialLoss, HarvestOutcome::TotalLoss]))
             ->with([
                 'commodity:id,name',
                 'farmerGroup:id,name,rw,village_id',
@@ -78,7 +84,9 @@ class ProductionController extends Controller
                 'all' => (int) $counts->total_count,
                 'pending' => (int) $counts->pending_count,
                 'late' => (int) $counts->late_count,
+                'ongoing' => (int) $counts->ongoing_count,
                 'harvested' => (int) $counts->harvested_count,
+                'failed' => (int) $counts->failed_count,
             ],
             'status' => $status,
             'search' => $search,

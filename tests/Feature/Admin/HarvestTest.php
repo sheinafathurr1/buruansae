@@ -1,0 +1,308 @@
+<?php
+
+namespace Tests\Feature\Admin;
+
+use App\Enums\ActivityAction;
+use App\Enums\HarvestOutcome;
+use App\Enums\LossCause;
+use App\Enums\SectorType;
+use App\Models\ActivityLog;
+use App\Models\Commodity;
+use App\Models\Distribution;
+use App\Models\FarmerGroup;
+use App\Models\Harvest;
+use App\Models\Production;
+use App\Models\Sector;
+use App\Models\User;
+use App\Services\HomeStatistics;
+use App\Services\ProductionRecorder;
+use App\Services\SectorDashboard;
+use App\Support\DashboardFilters;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+/** Panen bertahap (cabai dipanen berkali-kali) dan pencatatan gagal panen. "Hari ini" = 15 Jun 2026. */
+class HarvestTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    private FarmerGroup $group;
+
+    private Commodity $cabai;
+
+    private Production $planting;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Carbon::setTestNow('2026-06-15 09:00:00');
+        Storage::fake('public');
+        $this->admin = User::factory()->admin()->create();
+        $this->actingAs($this->admin);
+
+        $this->group = FarmerGroup::factory()->create(['name' => 'Buruan SAE Cabai']);
+        $this->cabai = Commodity::factory()->inSector('SAYUR')->create(['name' => 'CABAI RAWIT', 'growing_days' => 75, 'multi_harvest' => true]);
+        $this->planting = Production::factory()->for($this->group)->for($this->cabai)
+            ->pending('2026-05-20', 30, 40)->create(['start_date' => '2026-03-01']);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    private function url(string $suffix = '', ?Production $production = null, string $sector = 'vegetable'): string
+    {
+        return "/admin/produksi/{$sector}/".($production ?? $this->planting)->id.'/panen'.$suffix;
+    }
+
+    private function harvestData(array $overrides = []): array
+    {
+        return [
+            'harvest_date' => '2026-05-25',
+            'harvest_completed' => '0',
+            'photo' => UploadedFile::fake()->image('panen.jpg'),
+            'distributions' => ['KP' => ['quantity' => '3'], 'DIJUAL' => ['quantity' => '5']],
+            'selling_price' => '60000',
+            ...$overrides,
+        ];
+    }
+
+    public function test_a_planting_can_be_harvested_several_times(): void
+    {
+        $this->get($this->url('/catat'))->assertOk()
+            ->assertSee('Catat data panen sayur-sayuran')
+            // Komoditas yang dipanen berkali-kali: pilihan awalnya "masih akan dipanen lagi".
+            ->assertSee('name="harvest_completed" value="0" checked', false);
+
+        $this->post($this->url(), $this->harvestData())
+            ->assertRedirect($this->url())
+            ->assertSessionHas('success');
+
+        $this->planting->refresh();
+        $this->assertSame('ongoing', $this->planting->status());
+        $this->assertSame(1, $this->planting->harvest_count);
+
+        // Panen berikutnya tanpa foto baru.
+        $this->get($this->url('/catat'))->assertOk()->assertSee('Catat data panen ke-2');
+        $this->post($this->url(), $this->harvestData([
+            'harvest_date' => '2026-06-08', 'photo' => null, 'selling_price' => '30000',
+            'distributions' => ['STUNTING' => ['quantity' => '2.5', 'person_count' => '4'], 'DIJUAL' => ['quantity' => '2']],
+        ]))->assertSessionHasNoErrors();
+
+        $this->planting->refresh();
+        $this->assertSame(2, $this->planting->harvest_count);
+        $this->assertSame('2026-05-25', $this->planting->harvest_date->toDateString(), 'harvest_date = panen pertama');
+        $this->assertSame('2026-06-08', $this->planting->last_harvest_date->toDateString());
+        $this->assertEqualsWithDelta(12.5, (float) $this->planting->harvest_quantity, 0.001);
+        $this->assertSame(90000, $this->planting->selling_price);
+        $this->assertSame(HarvestOutcome::Normal, $this->planting->harvest_outcome);
+        $this->assertSame(4, Distribution::count());
+        $this->assertNotNull($this->planting->image, 'Foto panen pertama tetap dipakai.');
+
+        $this->get('/admin/produksi/vegetable')->assertOk()
+            ->assertViewHas('counts', fn ($counts) => $counts['ongoing'] === 1 && $counts['harvested'] === 0)
+            ->assertSee('Masih dipanen')->assertSee('Catat panen ke-3');
+        $this->get($this->url())->assertOk()
+            ->assertSeeInOrder(['Ke-1', '25 Mei 2026', 'Ke-2', '8 Jun 2026'])
+            ->assertSee('42% dari perkiraan');
+
+        // Panen terakhir: tanaman selesai → kembali ke daftar data sektor.
+        $this->post($this->url(), $this->harvestData(['harvest_date' => '2026-06-14', 'photo' => null, 'harvest_completed' => '1']))
+            ->assertRedirect('/admin/produksi/vegetable?status=harvested');
+        $this->planting->refresh();
+        $this->assertSame('harvested', $this->planting->status());
+        $this->assertSame(3, $this->planting->harvest_count);
+
+        $this->assertSame(
+            ['8 kg', 'Panen ke-2 · 4,5 kg', 'Panen ke-3 · 8 kg'],
+            ActivityLog::where('action', ActivityAction::HarvestRecorded)->orderBy('id')->pluck('detail')->all(),
+        );
+    }
+
+    public function test_planting_can_be_marked_finished_and_reopened(): void
+    {
+        $this->post($this->url(), $this->harvestData())->assertSessionHasNoErrors();
+
+        $this->from($this->url())->put($this->url('/selesai'), ['completed' => '1'])->assertRedirect($this->url());
+        $this->assertTrue($this->planting->fresh()->harvest_completed);
+        $this->get($this->url())->assertSee('Buka lagi (masih dipanen)')->assertSee('Tambah panen lagi');
+
+        $this->put($this->url('/selesai'), ['completed' => '0']);
+        $this->assertFalse($this->planting->fresh()->harvest_completed);
+        $this->assertSame(['Ditandai selesai', 'Dibuka lagi: masih dipanen'],
+            ActivityLog::where('action', ActivityAction::HarvestUpdated)->orderBy('id')->pluck('detail')->all());
+    }
+
+    public function test_partial_crop_failure_needs_a_cause(): void
+    {
+        $this->post($this->url(), $this->harvestData(['outcome' => 'partial_loss']))
+            ->assertSessionHasErrors(['loss_cause' => 'Pilih penyebab gagal panen.']);
+        $this->post($this->url(), $this->harvestData(['outcome' => 'partial_loss', 'loss_cause' => 'other']))
+            ->assertSessionHasErrors(['notes' => 'Jelaskan penyebabnya di keterangan.']);
+
+        $this->post($this->url(), $this->harvestData([
+            'outcome' => 'partial_loss', 'loss_cause' => 'pest', 'lost_quantity' => '12', 'notes' => 'Diserang lalat buah.',
+        ]))->assertSessionHasNoErrors();
+
+        $harvest = Harvest::sole();
+        $this->assertSame(HarvestOutcome::PartialLoss, $harvest->outcome);
+        $this->assertSame(LossCause::Pest, $harvest->loss_cause);
+        $this->assertEqualsWithDelta(12, (float) $harvest->lost_quantity, 0.001);
+        $this->assertEqualsWithDelta(8, (float) $harvest->quantity, 0.001, 'Hasil yang masih bisa dimanfaatkan tetap dicatat.');
+        $this->assertSame(HarvestOutcome::PartialLoss, $this->planting->fresh()->harvest_outcome);
+        $this->assertSame('8 kg · gagal sebagian (hama)', ActivityLog::where('action', ActivityAction::HarvestRecorded)->value('detail'));
+
+        $this->get('/admin/produksi/vegetable?status=failed')->assertOk()
+            ->assertViewHas('productions', fn ($p) => $p->total() === 1)
+            ->assertSee('Ada gagal panen');
+        $this->get($this->url())->assertSee('Gagal sebagian')->assertSee('Hama / hewan pengganggu')->assertSee('Diserang lalat buah.');
+    }
+
+    public function test_total_crop_failure_records_zero_harvest_without_distributions(): void
+    {
+        $lele = Commodity::factory()->inSector('IKAN')->create();
+        $fish = Production::factory()->for($this->group)->for($lele)->pending('2026-06-01')->create(['start_date' => '2026-04-01']);
+
+        // Gagal total: jumlah ekor & penyaluran tidak wajib; isian yang tersembunyi diabaikan.
+        $this->post($this->url('', $fish, 'fish'), [
+            'harvest_date' => '2026-06-05', 'harvest_completed' => '1', 'outcome' => 'total_loss', 'loss_cause' => 'flood',
+            'lost_quantity' => '40', 'photo' => UploadedFile::fake()->image('kolam.jpg'),
+            'distributions' => ['KP' => ['quantity' => '3']], 'selling_price' => '10000',
+        ])->assertSessionHasNoErrors();
+
+        $fish->refresh();
+        $harvest = $fish->harvests()->sole();
+        $this->assertEqualsWithDelta(0, (float) $harvest->quantity, 0.001);
+        $this->assertNull($harvest->selling_price);
+        $this->assertSame(0, Distribution::count());
+        $this->assertSame(HarvestOutcome::TotalLoss, $fish->harvest_outcome);
+        $this->assertSame('harvested', $fish->status());
+        $this->assertSame('Gagal total (banjir)', ActivityLog::where('action', ActivityAction::HarvestRecorded)->value('detail'));
+    }
+
+    public function test_sectors_without_crop_failure_or_repeated_harvests_ignore_those_fields(): void
+    {
+        $olahan = Commodity::factory()->inSector('OLAHAN_HASIL')->create();
+        $processed = Production::factory()->for($this->group)->for($olahan)->pending('2026-06-01')->create(['start_date' => '2026-06-01']);
+
+        $this->get($this->url('/catat', $processed, 'processed-products'))->assertOk()
+            ->assertDontSee('name="outcome"', false)->assertDontSee('name="harvest_completed"', false);
+        $this->post($this->url('', $processed, 'processed-products'), [
+            'harvest_date' => '2026-06-05', 'harvest_completed' => '0', 'outcome' => 'total_loss',
+            'photo' => UploadedFile::fake()->image('a.jpg'), 'distributions' => ['KP' => ['quantity' => '2']],
+        ])->assertSessionHasNoErrors();
+
+        $processed->refresh();
+        $this->assertTrue($processed->harvest_completed, 'Olahan hasil dicatat sekali per produksi.');
+        $this->assertSame(HarvestOutcome::Normal, $processed->harvest_outcome);
+        $this->put($this->url('/selesai', $processed, 'processed-products'), ['completed' => '0'])->assertNotFound();
+    }
+
+    public function test_deleting_a_harvest_recalculates_the_planting(): void
+    {
+        $this->post($this->url(), $this->harvestData())->assertSessionHasNoErrors();
+        $this->post($this->url(), $this->harvestData(['harvest_date' => '2026-06-08', 'photo' => UploadedFile::fake()->image('dua.jpg')]))->assertSessionHasNoErrors();
+        [$first, $second] = $this->planting->harvests()->chronological()->get()->all();
+        Storage::disk('public')->assertExists(Production::IMAGE_DIRECTORY.'/'.$second->image);
+
+        $this->delete($this->url('/'.$second->id))->assertRedirect($this->url());
+        $this->planting->refresh();
+        $this->assertSame(1, $this->planting->harvest_count);
+        $this->assertSame($first->image, $this->planting->image);
+        Storage::disk('public')->assertMissing(Production::IMAGE_DIRECTORY.'/'.$second->image);
+        $this->assertSame('Panen ke-2 · 8 kg', ActivityLog::where('action', ActivityAction::HarvestDeleted)->value('detail'));
+
+        // Tanpa catatan panen tersisa → kembali "belum panen".
+        $this->delete($this->url('/'.$first->id));
+        $this->planting->refresh();
+        $this->assertNull($this->planting->harvest_date);
+        $this->assertNull($this->planting->harvest_quantity);
+        $this->assertFalse($this->planting->harvest_completed);
+        $this->assertSame('late', $this->planting->status());
+        Storage::disk('public')->assertMissing(Production::IMAGE_DIRECTORY.'/'.$first->image);
+    }
+
+    public function test_harvest_of_another_planting_returns_404(): void
+    {
+        $other = Production::factory()->for($this->group)->for($this->cabai)->create();
+        $foreign = $other->harvests()->sole();
+
+        $this->get($this->url("/{$foreign->id}/ubah"))->assertNotFound();
+        $this->delete($this->url("/{$foreign->id}"))->assertNotFound();
+        $this->assertModelExists($foreign);
+    }
+
+    public function test_staff_edit_harvests_of_their_groups_but_delete_only_their_own(): void
+    {
+        $staff = User::factory()->create();
+        $staff->farmerGroups()->attach($this->group);
+        $byAdmin = Harvest::factory()->for($this->planting)->create(['created_by' => $this->admin->id]);
+        $byStaff = Harvest::factory()->for($this->planting)->create(['created_by' => $staff->id]);
+
+        $this->actingAs($staff);
+        $this->get($this->url("/{$byAdmin->id}/ubah"))->assertOk();
+        $this->delete($this->url("/{$byAdmin->id}"))->assertForbidden();
+        $this->delete($this->url("/{$byStaff->id}"))->assertRedirect();
+        $this->assertModelExists($byAdmin);
+        $this->assertModelMissing($byStaff);
+
+        $stranger = User::factory()->create();
+        $this->actingAs($stranger);
+        $this->get($this->url())->assertForbidden();
+        $this->get($this->url("/{$byAdmin->id}/ubah"))->assertForbidden();
+        $this->put($this->url("/{$byAdmin->id}"), $this->harvestData())->assertForbidden();
+        $this->put($this->url('/selesai'), ['completed' => '1'])->assertForbidden();
+    }
+
+    public function test_statistics_count_each_harvest_in_its_own_month(): void
+    {
+        $recorder = app(ProductionRecorder::class);
+        $may = Harvest::factory()->for($this->planting)->create(['harvest_date' => '2026-05-25', 'quantity' => 8]);
+        Harvest::factory()->for($this->planting)->partialLoss(LossCause::Pest, 3)->create(['harvest_date' => '2026-06-08', 'quantity' => 4.5]);
+        Harvest::factory()->for($this->planting)->totalLoss()->create(['harvest_date' => '2026-06-12']);
+        $recorder->refreshSummary($this->planting);
+        Distribution::factory()->for($this->planting)->create(['harvest_id' => $may->id, 'recipient_category_id' => 1, 'quantity' => 8, 'person_count' => 6]);
+
+        $dashboard = fn (array $filters = []) => new SectorDashboard(
+            SectorType::Vegetable, Sector::query()->where('code', 'SAYUR')->firstOrFail(), DashboardFilters::fromArray($filters),
+        );
+
+        $all = $dashboard()->summary();
+        $this->assertEqualsWithDelta(12.5, $all['harvest']['quantity'], 0.001);
+        $this->assertSame(1, $all['harvest']['cycles']);
+        $this->assertSame(3, $all['harvest']['harvests']);
+        $this->assertSame(['harvests' => 2, 'total' => 1, 'lost' => 3.0], $all['losses']);
+
+        $june = $dashboard(['start_date' => '2026-06-01', 'end_date' => '2026-06-30']);
+        $this->assertEqualsWithDelta(4.5, $june->summary()['harvest']['quantity'], 0.001);
+        $this->assertSame([], $june->distributionSummary()->all(), 'Penyaluran Mei tidak ikut periode Juni.');
+        $this->assertEqualsWithDelta(8, $dashboard(['end_date' => '2026-05-31'])->distributionSummary()->sum('quantity'), 0.001);
+
+        $monthly = collect(app(HomeStatistics::class)->get()['monthly_harvest'])->pluck('total', 'month');
+        $this->assertSame(8.0, $monthly['2026-05']);
+        $this->assertSame(4.5, $monthly['2026-06']);
+
+        $this->get('/vegetable')->assertOk()->assertSee('Termasuk 2 catatan gagal panen (1 gagal total)');
+        $village = $this->group->village_id;
+        $this->get("/vegetable/kelurahan/{$village}/panen?start_date=2026-06-01", ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()->assertSee('2× panen')->assertSee('2× gagal panen (hama, banjir)');
+    }
+
+    public function test_commodity_form_saves_the_multi_harvest_flag(): void
+    {
+        $sector = Sector::query()->where('code', 'SAYUR')->value('id');
+        $this->post('/admin/komoditas', ['sector_id' => $sector, 'name' => 'Tomat', 'growing_days' => 70, 'multi_harvest' => '1'])
+            ->assertSessionHasNoErrors();
+        $this->assertTrue(Commodity::where('name', 'TOMAT')->sole()->multi_harvest);
+
+        $this->post('/admin/komoditas', ['sector_id' => $sector, 'name' => 'Kangkung', 'growing_days' => 25])->assertSessionHasNoErrors();
+        $this->assertFalse(Commodity::where('name', 'KANGKUNG')->sole()->multi_harvest);
+    }
+}

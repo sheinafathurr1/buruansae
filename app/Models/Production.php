@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\HarvestOutcome;
 use App\Enums\PlantingCategory;
 use App\Support\ImageStore;
 use App\Support\PublicDataCache;
@@ -16,7 +17,13 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 
-/** Satu siklus produksi (semua sektor) */
+/**
+ * Satu siklus produksi (semua sektor): data tanam + ringkasan panennya.
+ *
+ * Tiap kali panen tersimpan di harvests. Kolom harvest_* di sini adalah
+ * ringkasannya (panen pertama, total hasil, foto terbaru, dst.) yang diperbarui
+ * oleh ProductionRecorder::refreshSummary().
+ */
 class Production extends Model
 {
     /** @use HasFactory<ProductionFactory> */
@@ -28,7 +35,8 @@ class Production extends Model
     protected $fillable = [
         'farmer_group_id', 'commodity_id', 'planting_category', 'start_date', 'initial_quantity',
         'estimated_harvest_date', 'estimated_harvest_quantity', 'harvest_date', 'harvest_quantity',
-        'harvest_head_count', 'selling_price', 'notes', 'image',
+        'harvest_head_count', 'harvest_count', 'last_harvest_date', 'harvest_completed', 'harvest_outcome',
+        'selling_price', 'notes', 'image',
     ];
 
     protected function casts(): array
@@ -42,6 +50,10 @@ class Production extends Model
             'estimated_harvest_quantity' => 'decimal:3',
             'harvest_quantity' => 'decimal:3',
             'harvest_head_count' => 'decimal:2',
+            'harvest_count' => 'integer',
+            'last_harvest_date' => 'date',
+            'harvest_completed' => 'boolean',
+            'harvest_outcome' => HarvestOutcome::class,
             'selling_price' => 'integer',
         ];
     }
@@ -82,6 +94,13 @@ class Production extends Model
         return $this->belongsTo(User::class, 'updated_by');
     }
 
+    /** Semua kali panen; urutkan dengan ->chronological() (tanpa urutan bawaan supaya aman untuk agregat). */
+    public function harvests(): HasMany
+    {
+        return $this->hasMany(Harvest::class);
+    }
+
+    /** Penyaluran dari semua kali panen. */
     public function distributions(): HasMany
     {
         return $this->hasMany(Distribution::class);
@@ -122,11 +141,14 @@ class Production extends Model
         $query->whereBetween('harvest_date', [$from, $to]);
     }
 
-    /** 'harvested' (sudah panen), 'late' (terlambat panen), atau 'pending' (belum panen). */
+    /**
+     * 'harvested' (sudah panen & selesai), 'ongoing' (sudah panen, masih akan
+     * dipanen lagi), 'late' (terlambat panen), atau 'pending' (belum panen).
+     */
     public function status(?Carbon $today = null): string
     {
         if ($this->harvest_date !== null) {
-            return 'harvested';
+            return $this->harvest_completed ? 'harvested' : 'ongoing';
         }
 
         $today ??= Carbon::today();

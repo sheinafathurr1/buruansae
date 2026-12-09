@@ -20,6 +20,14 @@
             <x-form.input name="name" label="Nama komoditas" :value="old('name', $commodity->name)" required maxlength="150" hint="Disimpan dengan huruf besar, mis. KANGKUNG." />
             <x-form.input name="growing_days" label="Durasi tanam" type="number" min="1" max="3650" inputmode="numeric" suffix="hari"
                           :value="old('growing_days', $commodity->growing_days)" hint="Wajib untuk semua sektor kecuali Olahan Hasil." />
+            <label class="flex items-start gap-3 text-sm sm:col-span-2">
+                <input type="checkbox" name="multi_harvest" value="1" @checked(old('multi_harvest', $commodity->multi_harvest))
+                       class="mt-0.5 size-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500">
+                <span>
+                    <span class="font-semibold text-slate-900">Dipanen berkali-kali</span>
+                    <span class="block text-slate-600">Mis. cabai, tomat, terong, pohon buah. Form panen otomatis memilih "masih akan dipanen lagi" untuk panen pertamanya.</span>
+                </span>
+            </label>
             <x-form.photo name="image" label="Gambar komoditas" :current="$commodity->image_url" removable class="sm:col-span-2" hint="Tampil di dashboard publik saat komoditas dipilih. JPG/PNG/WebP, maks. 4 MB." />
         </section>
 

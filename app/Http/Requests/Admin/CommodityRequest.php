@@ -35,6 +35,7 @@ class CommodityRequest extends FormRequest
                 Rule::unique('commodities', 'name')->where('sector_id', $this->integer('sector_id'))->ignore($commodity?->id),
             ],
             'growing_days' => [Rule::requiredIf($sectorCode !== null && $sectorCode !== 'OLAHAN_HASIL'), 'nullable', 'integer', 'min:1', 'max:3650'],
+            'multi_harvest' => ['nullable', 'boolean'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:'.self::MAX_IMAGE_KB],
             'remove_image' => ['nullable', 'boolean'],
         ];

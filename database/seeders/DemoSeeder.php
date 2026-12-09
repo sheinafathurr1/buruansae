@@ -65,6 +65,12 @@ class DemoSeeder extends Seeder
         'BIBIT' => ['CABAI' => 30, 'TOMAT' => 25, 'SELADA' => 20],
     ];
 
+    /** Komoditas contoh yang dipanen berkali-kali dari satu kali tanam. */
+    private const MULTI_HARVEST = ['CABAI RAWIT', 'TOMAT', 'TERONG', 'JERUK', 'JAMBU KRISTAL', 'PEPAYA', 'AYAM PETELUR'];
+
+    /** Sektor yang mencatat gagal panen (sama dengan SectorType::tracksCropFailure()). */
+    private const CROP_FAILURE_SECTORS = ['SAYUR', 'BUAH', 'TANAMAN_OBAT', 'IKAN', 'TERNAK', 'BIBIT'];
+
     /** Kode sektor => [min, max] jumlah awal, [min, max] perkiraan hasil. */
     private const QUANTITIES = [
         'SAYUR' => [[20, 200], [5, 60]],
@@ -110,8 +116,8 @@ class DemoSeeder extends Seeder
         $groupIds = $this->seedGroups($villageIds, $now);
         $commodities = $this->seedCommodities($sectorIds, $now);
 
-        $productions = $distributions = $inputs = $processed = $seedlings = [];
-        $productionId = 0;
+        $productions = $harvests = $distributions = $inputs = $processed = $seedlings = [];
+        $productionId = $harvestId = 0;
 
         foreach ($groupIds as $groupId) {
             // Tiap kelompok aktif di 1–3 sektor; sayur paling umum.
@@ -119,7 +125,7 @@ class DemoSeeder extends Seeder
 
             foreach ($sectors as $code) {
                 foreach (range(1, mt_rand(2, 6)) as $_) {
-                    [$commodityId, $growingDays] = $commodities[$code][array_rand($commodities[$code])];
+                    [$commodityId, $growingDays, $multiHarvest] = $commodities[$code][array_rand($commodities[$code])];
                     [[$initMin, $initMax], [$estMin, $estMax]] = self::QUANTITIES[$code];
                     $estimate = $this->decimal($estMin, $estMax);
                     $start = $today->copy()->subDays(mt_rand(5, 260));
@@ -136,6 +142,10 @@ class DemoSeeder extends Seeder
                         'harvest_date' => null,
                         'harvest_quantity' => null,
                         'harvest_head_count' => null,
+                        'harvest_count' => 0,
+                        'last_harvest_date' => null,
+                        'harvest_completed' => false,
+                        'harvest_outcome' => null,
                         'selling_price' => null,
                         'notes' => null,
                         'image' => null,
@@ -161,11 +171,7 @@ class DemoSeeder extends Seeder
                     }
 
                     if ($row['harvest_quantity'] !== null) {
-                        if (in_array($code, ['IKAN', 'TERNAK'], true)) {
-                            $row['harvest_head_count'] = (int) round($row['harvest_quantity'] * ($code === 'IKAN' ? 7 : 1.2));
-                        }
-                        $row['selling_price'] = mt_rand(8, 40) * 1000;
-                        array_push($distributions, ...$this->distributionsFor($productionId, $code, (float) $row['harvest_quantity'], $categoryIds, $now));
+                        $row = $this->seedHarvests($row, $code, $multiHarvest, $today, $categoryIds, $now, $harvestId, $harvests, $distributions);
                     }
 
                     $productions[] = $row;
@@ -197,6 +203,7 @@ class DemoSeeder extends Seeder
 
         foreach ([
             'productions' => $productions,
+            'harvests' => $harvests,
             'distributions' => $distributions,
             'production_inputs' => $inputs,
             'processed_product_details' => $processed,
@@ -208,8 +215,8 @@ class DemoSeeder extends Seeder
         }
 
         $this->command?->info(sprintf(
-            'Data contoh: %d kelompok, %d produksi, %d distribusi.',
-            count($groupIds), count($productions), count($distributions),
+            'Data contoh: %d kelompok, %d produksi, %d kali panen, %d distribusi.',
+            count($groupIds), count($productions), count($harvests), count($distributions),
         ));
     }
 
@@ -262,22 +269,25 @@ class DemoSeeder extends Seeder
         return $ids;
     }
 
-    /** @return array<string, list<array{0: int, 1: ?int}>> */
+    /** @return array<string, list<array{0: int, 1: ?int, 2: bool}>> */
     private function seedCommodities($sectorIds, Carbon $now): array
     {
         $result = [];
 
         foreach (self::COMMODITIES as $code => $items) {
             foreach ($items as $name => $days) {
+                $multi = $code !== 'BIBIT' && in_array($name, self::MULTI_HARVEST, true);
                 $result[$code][] = [
                     DB::table('commodities')->insertGetId([
                         'sector_id' => $sectorIds[$code],
                         'name' => $name,
                         'growing_days' => $days,
+                        'multi_harvest' => $multi,
                         'created_at' => $now,
                         'updated_at' => $now,
                     ]),
                     $days,
+                    $multi,
                 ];
             }
         }
@@ -285,7 +295,79 @@ class DemoSeeder extends Seeder
         return $result;
     }
 
-    private function distributionsFor(int $productionId, string $sectorCode, float $harvest, $categoryIds, Carbon $now): array
+    /**
+     * Baris harvests untuk satu siklus yang sudah dipanen: komoditas yang dipanen
+     * berkali-kali dapat 1–4 kali panen (sebagian masih berlanjut), dan sebagian
+     * kecil tercatat gagal panen. Ringkasannya disalin ke baris productions.
+     */
+    private function seedHarvests(array $row, string $code, bool $multiHarvest, Carbon $today, $categoryIds, Carbon $now, int &$harvestId, array &$harvests, array &$distributions): array
+    {
+        $date = Carbon::parse($row['harvest_date']);
+        $picks = $multiHarvest ? mt_rand(1, 4) : 1;
+        $perPick = (float) $row['harvest_quantity'] / $picks;
+        $tracksFailure = in_array($code, self::CROP_FAILURE_SECTORS, true);
+        $causes = in_array($code, ['IKAN', 'TERNAK'], true) ? ['disease', 'flood', 'other'] : ['pest', 'disease', 'weather', 'flood', 'drought'];
+        $summary = ['count' => 0, 'quantity' => 0.0, 'heads' => null, 'price' => 0, 'losses' => 0, 'total_losses' => 0];
+
+        for ($pick = 1; $pick <= $picks && $date->lte($today); $pick++) {
+            $roll = $tracksFailure ? mt_rand(1, 100) : 100;
+            $outcome = $roll <= 2 ? 'total_loss' : ($roll <= 10 ? 'partial_loss' : 'normal');
+            $quantity = match ($outcome) {
+                'total_loss' => 0.0,
+                'partial_loss' => round($perPick * mt_rand(30, 70) / 100, 3),
+                default => round($perPick * mt_rand(80, 115) / 100, 3),
+            };
+            $heads = in_array($code, ['IKAN', 'TERNAK'], true) && $quantity > 0 ? (int) round($quantity * ($code === 'IKAN' ? 7 : 1.2)) : null;
+            $price = $quantity > 0 ? mt_rand(8, 40) * 1000 : null;
+
+            $harvests[] = [
+                'id' => ++$harvestId,
+                'production_id' => $row['id'],
+                'harvest_date' => $date->toDateString(),
+                'quantity' => $quantity,
+                'head_count' => $heads,
+                'selling_price' => $price,
+                'outcome' => $outcome,
+                'loss_cause' => $outcome === 'normal' ? null : $causes[array_rand($causes)],
+                'lost_quantity' => $outcome === 'normal' ? null : round($perPick - $quantity, 3),
+                'notes' => null,
+                'image' => null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+
+            if ($quantity > 0) {
+                array_push($distributions, ...$this->distributionsFor($row['id'], $harvestId, $code, $quantity, $categoryIds, $now));
+            }
+
+            $summary['count']++;
+            $summary['quantity'] += $quantity;
+            $summary['heads'] = $heads === null ? $summary['heads'] : ($summary['heads'] ?? 0) + $heads;
+            $summary['price'] += $price ?? 0;
+            $summary['losses'] += $outcome === 'normal' ? 0 : 1;
+            $summary['total_losses'] += $outcome === 'total_loss' ? 1 : 0;
+            $last = $date->copy();
+            $date->addDays(mt_rand(7, 14));
+        }
+
+        return [
+            ...$row,
+            'harvest_quantity' => round($summary['quantity'], 3),
+            'harvest_head_count' => $summary['heads'],
+            'harvest_count' => $summary['count'],
+            'last_harvest_date' => $last->toDateString(),
+            // Yang dipanen berkali-kali dan panen terakhirnya baru-baru ini masih berlanjut.
+            'harvest_completed' => ! ($multiHarvest && $last->gt($today->copy()->subDays(21))),
+            'harvest_outcome' => match (true) {
+                $summary['total_losses'] === $summary['count'] => 'total_loss',
+                $summary['losses'] > 0 => 'partial_loss',
+                default => 'normal',
+            },
+            'selling_price' => $summary['price'] ?: null,
+        ];
+    }
+
+    private function distributionsFor(int $productionId, int $harvestId, string $sectorCode, float $harvest, $categoryIds, Carbon $now): array
     {
         $shared = in_array($sectorCode, ['BIBIT', 'OLAHAN_SAMPAH'], true)
             ? ['MS', 'SEKOLAH', 'PKK', 'POSYANDU', 'LAINNYA']
@@ -305,6 +387,7 @@ class DemoSeeder extends Seeder
             $households = mt_rand(1, 12);
             $rows[] = [
                 'production_id' => $productionId,
+                'harvest_id' => $harvestId,
                 'recipient_category_id' => $categoryIds[$code],
                 'quantity' => round($harvest * $percent / 100, 3),
                 'household_count' => $code === 'DIJUAL' ? null : $households,

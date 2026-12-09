@@ -47,17 +47,18 @@ Perbedaan dari paket `newdb/` asli:
 | `villages` | Kelurahan (+ `district_id`, `latitude`, `longitude`) |
 | `farmer_groups` | Kelompok Buruan SAE (RW, ketua, kontak, luas & status lahan, `is_active`). Penanggung jawabnya: petugas di `farmer_group_user` |
 | `sectors` | 8 sektor + `harvest_unit` (satuan hasil: `kg`, atau `pohon` untuk bibit) |
-| `commodities` | Komoditas per sektor (+ `growing_days`, `image`) |
-| `productions` | Satu siklus tanam → panen untuk **semua** sektor |
+| `commodities` | Komoditas per sektor (+ `growing_days`, `image`, `multi_harvest` = biasanya dipanen berkali-kali) |
+| `productions` | Satu siklus tanam → panen untuk **semua** sektor. Kolom `harvest_*` = ringkasan semua panennya (lihat di bawah) |
+| `harvests` | Tiap kali panen satu siklus: tanggal, hasil (`quantity`), ekor, harga jual, foto, dan kondisi: `outcome` (`normal` / `partial_loss` gagal sebagian / `total_loss` gagal total), `loss_cause` (hama, penyakit, cuaca, banjir, kekeringan, dicuri, lainnya), `lost_quantity` (perkiraan hasil yang hilang), `notes` |
 | `recipient_categories` | Kategori penerima hasil (KP, Stunting, MM, Lansia, Posyandu, ..., Dijual) |
-| `distributions` | Hasil yang disalurkan per (produksi, kategori): jumlah, KK, orang |
+| `distributions` | Hasil satu kali panen yang disalurkan per kategori (`harvest_id` + `recipient_category_id` unik; `production_id` ikut disimpan): jumlah, KK, orang |
 | `production_inputs` | Pemupukan (buah) dan pemberian pakan (ikan, ternak) |
 | `processed_product_details` | Detail produk olahan: bahan dasar, merek, resep, uji lab, halal, PIRT |
 | `seedling_details` | Detail bibit: asal bibit |
 | `monthly_distribution_recaps` | Rekap distribusi bulanan per kelurahan |
 | `users` | Akun dashboard: `username`, `email` (opsional), `role` (`admin` / `staff`), `is_active`, `must_change_password` (kata sandi sementara dari admin), `last_login_at` |
 | `farmer_group_user` | Kelompok binaan staf (banyak ke banyak: satu kelompok boleh dipegang beberapa staf) |
-| `activity_logs` | Riwayat pencatatan per akun: `action` (catat/ubah data tanam, catat/ubah panen, hapus), sektor, produksi, kelompok, salinan nama komoditas & keterangan (mis. "8,5 kg") |
+| `activity_logs` | Riwayat pencatatan per akun: `action` (catat/ubah data tanam, catat/ubah/hapus panen, hapus data), sektor, produksi, kelompok, salinan nama komoditas & keterangan (mis. "Panen ke-2 · 8,5 kg", "Gagal total (banjir)") |
 
 `productions.created_by` / `updated_by` (→ `users`, kosong untuk data impor) mencatat siapa yang mengisi dan terakhir
 mengubah data. Bila akun dihapus nilainya menjadi NULL, tetapi dashboard hanya mengizinkan hapus akun yang belum pernah
@@ -68,7 +69,31 @@ tercatat). Nama komoditas dan keterangan disalin saat dicatat, jadi riwayat teta
 dihapus (`production_id` menjadi NULL).
 
 Relasi utama: `districts` → `villages` → `farmer_groups` → `productions` ← `commodities` ← `sectors`;
-`productions` → `distributions` ← `recipient_categories`.
+`productions` → `harvests` → `distributions` ← `recipient_categories`.
+
+### Panen bertahap & gagal panen
+
+Cabai, tomat, pohon buah, dan sejenisnya dipanen berkali-kali dari satu kali tanam: satu baris `productions`
+punya beberapa baris `harvests`. Gagal panen dicatat pada baris panen yang sama: gagal sebagian (hasil yang masih
+bisa dimanfaatkan tetap dicatat dan disalurkan) atau gagal total (hasil 0, tanpa penyaluran).
+
+Kolom di `productions` adalah **ringkasan** yang diperbarui `ProductionRecorder::refreshSummary()` setiap kali panen
+dicatat, diubah, atau dihapus:
+
+| Kolom | Isi |
+|---|---|
+| `harvest_date` | Tanggal panen **pertama** (kosong = belum panen) |
+| `last_harvest_date` | Tanggal panen terakhir |
+| `harvest_count` | Berapa kali dipanen |
+| `harvest_quantity`, `harvest_head_count`, `selling_price` | Total semua panen |
+| `harvest_completed` | `1` = selesai (tidak dipanen lagi), `0` = belum panen atau masih akan dipanen lagi |
+| `harvest_outcome` | `normal`, `partial_loss` (ada panen yang gagal), atau `total_loss` (semua panennya gagal total) |
+| `image` | Foto panen terbaru |
+
+Migration `2026_12_09_000100_add_multiple_harvests_and_crop_failure` memindahkan panen yang sudah ada menjadi panen
+ke-1 (`outcome` normal, ditandai selesai) dan mengisi `distributions.harvest_id`. Semua komoditas buah dan sayuran
+seperti cabai, tomat, terong, kacang panjang, buncis, mentimun ditandai `multi_harvest` (bisa diubah di menu
+Komoditas).
 
 ## Nama lama → nama baru
 
@@ -104,7 +129,7 @@ Didefinisikan di `app/Services/SectorDashboard.php` (sama dengan logika aplikasi
 
 | Angka | Kondisi | Filter tanggal memakai |
 |---|---|---|
-| Sudah panen | `harvest_quantity` terisi | `harvest_date` |
+| Sudah panen | tiap baris `harvests` (cabai yang dipanen Januari & Februari terbagi ke dua bulan itu) | `harvests.harvest_date` |
 | Belum panen | `harvest_date` kosong | `estimated_harvest_date` |
 | Terlambat panen | belum panen & `estimated_harvest_date` < hari ini | – |
 | Akan panen 7 hari ke depan | belum panen & `estimated_harvest_date` hari ini s.d. +7 hari | – |

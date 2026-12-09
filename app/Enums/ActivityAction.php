@@ -10,6 +10,7 @@ enum ActivityAction: string
     case HarvestRecorded = 'harvest_recorded';
     case HarvestUpdated = 'harvest_updated';
     case ProductionDeleted = 'production_deleted';
+    case HarvestDeleted = 'harvest_deleted';
 
     /** Olahan hasil memakai istilah "produksi", sektor lain "panen". */
     public function label(?SectorType $sector = null): string
@@ -22,6 +23,7 @@ enum ActivityAction: string
             self::HarvestRecorded => 'Catat '.$harvest,
             self::HarvestUpdated => 'Ubah '.$harvest,
             self::ProductionDeleted => 'Hapus data',
+            self::HarvestDeleted => 'Hapus '.$harvest,
         };
     }
 
@@ -31,6 +33,7 @@ enum ActivityAction: string
         return match ($this) {
             self::HarvestRecorded => 'Catat panen / produksi',
             self::HarvestUpdated => 'Ubah panen / produksi',
+            self::HarvestDeleted => 'Hapus panen / produksi',
             default => $this->label(),
         };
     }
@@ -41,7 +44,7 @@ enum ActivityAction: string
         return match ($this) {
             self::PlantingCreated => 'info',
             self::HarvestRecorded => 'success',
-            self::ProductionDeleted => 'critical',
+            self::ProductionDeleted, self::HarvestDeleted => 'critical',
             default => 'neutral',
         };
     }

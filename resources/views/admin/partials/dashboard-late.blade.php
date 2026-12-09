@@ -37,7 +37,7 @@
                             </td>
                             <td class="table-actions text-right">
                                 @if ($type)
-                                    <a href="{{ route('admin.productions.harvest.edit', [$type, $production]) }}" class="btn btn-primary px-3 py-1.5 whitespace-nowrap">
+                                    <a href="{{ route('admin.productions.harvest.create', [$type, $production]) }}" class="btn btn-primary px-3 py-1.5 whitespace-nowrap">
                                         Catat {{ strtolower($type->harvestTerm()) }}
                                     </a>
                                 @endif

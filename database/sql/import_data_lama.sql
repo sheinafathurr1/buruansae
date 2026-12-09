@@ -421,6 +421,30 @@ WHERE x.qty IS NOT NULL OR x.kk IS NOT NULL OR x.orang IS NOT NULL;
 
 
 -- -----------------------------------------------------------------------------
+-- 5b. PANEN
+--     Data lama hanya punya satu kali panen per siklus → menjadi panen ke-1
+--     (tabel harvests) dan ditandai selesai. Kolom harvest_* di productions
+--     tetap berisi ringkasannya. Sama dengan migrasi
+--     2026_12_09_000100_add_multiple_harvests_and_crop_failure.
+-- -----------------------------------------------------------------------------
+INSERT INTO `harvests`
+  (production_id, harvest_date, quantity, head_count, selling_price, outcome, image, created_at, updated_at)
+SELECT id, harvest_date, harvest_quantity, harvest_head_count, selling_price, 'normal', image, created_at, updated_at
+FROM `productions`
+WHERE harvest_date IS NOT NULL
+ORDER BY id;
+
+UPDATE `distributions` d
+JOIN `harvests` h ON h.production_id = d.production_id
+SET d.harvest_id = h.id
+WHERE d.harvest_id IS NULL;
+
+UPDATE `productions`
+SET harvest_count = 1, last_harvest_date = harvest_date, harvest_completed = 1, harvest_outcome = 'normal'
+WHERE harvest_date IS NOT NULL;
+
+
+-- -----------------------------------------------------------------------------
 -- 6. REKAP BULANAN
 -- -----------------------------------------------------------------------------
 INSERT INTO `monthly_distribution_recaps`
