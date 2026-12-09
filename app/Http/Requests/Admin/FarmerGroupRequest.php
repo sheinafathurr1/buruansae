@@ -4,8 +4,10 @@ namespace App\Http\Requests\Admin;
 
 use App\Enums\UserRole;
 use App\Models\FarmerGroup;
+use App\Support\NameKey;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class FarmerGroupRequest extends FormRequest
 {
@@ -57,6 +59,33 @@ class FarmerGroupRequest extends FormRequest
         }
 
         return $rules;
+    }
+
+    /** Cegah kelompok dobel: nama sama di kelurahan yang sama (RW sama, atau salah satunya kosong). */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                // Staf tidak mengubah nama & wilayah; nama/kelurahan yang tidak valid sudah punya pesan sendiri.
+                if (! $this->user()->isAdmin() || $validator->errors()->hasAny(['name', 'village_id', 'rw'])) {
+                    return;
+                }
+
+                $current = $this->route('farmerGroup');
+                $key = NameKey::of($this->input('name'));
+                $rw = $this->filled('rw') ? (int) $this->input('rw') : null;
+
+                $twin = FarmerGroup::query()
+                    ->where('village_id', $this->integer('village_id'))
+                    ->when($current, fn ($q) => $q->whereKeyNot($current->id))
+                    ->get(['id', 'name', 'rw'])
+                    ->first(fn (FarmerGroup $g) => NameKey::of($g->name) === $key && ($g->rw === null || $rw === null || $g->rw === $rw));
+
+                if ($twin) {
+                    $validator->errors()->add('name', "Kelompok \"{$twin->name}\"".($twin->rw ? " RW {$twin->rw}" : '').' sudah terdaftar di kelurahan ini.');
+                }
+            },
+        ];
     }
 
     public function attributes(): array

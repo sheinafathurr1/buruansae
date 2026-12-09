@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\FarmerGroup;
 use App\Models\User;
 use App\Models\Village;
+use App\Support\NameKey;
 use App\Support\TemporaryPassword;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
@@ -424,9 +425,8 @@ class ImportStaff extends Command
         return stream_get_contents($handle);
     }
 
-    /** "Kampung KB Berseri" → "kampungkbberseri"; "Kec. Andir" & "ANDIR" sama. */
     private static function norm(?string $value): string
     {
-        return Str::of((string) $value)->ascii()->lower()->replaceMatches('/^(kec|kel|kecamatan|kelurahan)\.?\s+/', '')->replaceMatches('/[^a-z0-9]/', '')->toString();
+        return NameKey::of($value);
     }
 }

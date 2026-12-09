@@ -273,6 +273,20 @@ php artisan up
 - Jika memakai fitur Git di hPanel Hostinger (deploy otomatis), jalankan tetap perintah `composer install` sampai
   `php artisan up` di atas lewat SSH setelah deploy.
 
+### Kelompok yang tercatat dobel
+
+Data aplikasi lama menyimpan beberapa kelompok lebih dari sekali (nama sama di kelurahan yang sama). Gabungkan:
+
+```bash
+php artisan buruansae:gabung-kelompok-dobel --dry-run              # lihat dulu
+php artisan buruansae:gabung-kelompok-dobel                        # gabungkan (RW sama atau salah satunya kosong)
+php artisan buruansae:gabung-kelompok-dobel --gabung=456,477       # pasangan RW berbeda yang sudah dicek (id pertama dipertahankan)
+```
+
+Kelompok dengan data produksi terbanyak dipertahankan; data produksi, riwayat aktivitas, dan petugas dari salinan
+dipindahkan ke sana, isian profil yang kosong dilengkapi, lalu salinannya dihapus (soft delete). Form kelompok kini
+menolak nama yang sudah terdaftar di kelurahan yang sama.
+
 ## Memindahkan data dari database lama
 
 Struktur tabel, pemetaan nama kolom lama → baru, dan langkah impor lengkap ada di [`docs/DATABASE.md`](docs/DATABASE.md).
@@ -298,7 +312,7 @@ app/Http/Controllers/…              portal publik (Home, Sector, SectorVillage
 app/Http/Controllers/Admin/…        dashboard pengelola (Auth, Dashboard, FarmerGroup, Commodity, Production, Harvest, User, Activity, Profile)
 app/Policies/…                      hak akses per kelompok (staf hanya kelompok binaan); gate "admin" di AppServiceProvider
 app/Http/Requests/…                 validasi form (filter publik, login, form dashboard)
-app/Console/Commands/…              perintah buruansae:user, buruansae:impor-petugas, buruansae:sandi-sementara & buruansae:bersihkan-kelompok
+app/Console/Commands/…              perintah buruansae:user, impor-petugas, sandi-sementara, bersihkan-kelompok & gabung-kelompok-dobel
 app/Support/…                       format angka/tanggal, penyimpanan foto, cache portal
 routes/web.php, admin.php, api.php  rute portal, dashboard (/admin), dan API
 config/buruansae.php                kontak DKPP & pengaturan peta
