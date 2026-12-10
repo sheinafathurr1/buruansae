@@ -125,7 +125,7 @@ class DemoSeeder extends Seeder
 
             foreach ($sectors as $code) {
                 foreach (range(1, mt_rand(2, 6)) as $_) {
-                    [$commodityId, $growingDays, $multiHarvest] = $commodities[$code][array_rand($commodities[$code])];
+                    [$commodityId, $growingDays, $multiHarvest, $estimatedHarvests] = $commodities[$code][array_rand($commodities[$code])];
                     [[$initMin, $initMax], [$estMin, $estMax]] = self::QUANTITIES[$code];
                     $estimate = $this->decimal($estMin, $estMax);
                     $start = $today->copy()->subDays(mt_rand(5, 260));
@@ -147,6 +147,7 @@ class DemoSeeder extends Seeder
                         'harvest_completed' => false,
                         'harvest_outcome' => null,
                         'multi_harvest' => (bool) $multiHarvest,
+                        'estimated_harvest_count' => $estimatedHarvests,
                         'selling_price' => null,
                         'notes' => null,
                         'image' => null,
@@ -284,11 +285,13 @@ class DemoSeeder extends Seeder
                         'name' => $name,
                         'growing_days' => $days,
                         'multi_harvest' => $multi,
+                        'estimated_harvest_count' => $multi ? 6 : null,
                         'created_at' => $now,
                         'updated_at' => $now,
                     ]),
                     $days,
                     $multi,
+                    $multi ? 6 : null,
                 ];
             }
         }

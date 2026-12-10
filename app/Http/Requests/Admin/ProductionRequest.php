@@ -49,8 +49,8 @@ class ProductionRequest extends FormRequest
             'initial_quantity' => [Rule::requiredIf($sector->initialQuantityLabel() !== null), 'nullable', 'numeric', 'min:0', 'max:9999999999'],
             'estimated_harvest_quantity' => [Rule::requiredIf($sector->tracksHarvestEstimate()), 'nullable', 'numeric', 'min:0', 'max:999999999'],
             'estimated_harvest_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:start_date'],
-            // Sekali / beberapa kali panen; bila tidak dikirim mengikuti komoditasnya (ProductionRecorder).
-            'multi_harvest' => ['nullable', 'boolean'],
+            // Jenis panen mengikuti komoditas (ProductionRecorder); perkiraan berapa kali panen boleh disesuaikan.
+            'estimated_harvest_count' => ['nullable', 'integer', 'min:2', 'max:365'],
             'notes' => ['nullable', 'string', 'max:255'],
 
             // Olahan hasil
@@ -84,7 +84,7 @@ class ProductionRequest extends FormRequest
             'initial_quantity' => strtolower((string) $sector->initialQuantityLabel()),
             'estimated_harvest_quantity' => 'perkiraan jumlah panen',
             'estimated_harvest_date' => 'perkiraan tanggal panen',
-            'multi_harvest' => 'jenis panen',
+            'estimated_harvest_count' => 'perkiraan berapa kali panen',
             'notes' => 'keterangan',
             'base_ingredient' => 'bahan dasar',
             'brand' => 'merek',

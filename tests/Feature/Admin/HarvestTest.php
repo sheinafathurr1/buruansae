@@ -295,15 +295,24 @@ class HarvestTest extends TestCase
             ->assertOk()->assertSee('2× panen')->assertSee('2× gagal panen (hama, banjir)');
     }
 
-    public function test_commodity_form_saves_the_multi_harvest_flag(): void
+    public function test_commodity_form_saves_the_multi_harvest_flag_and_estimate(): void
     {
         $sector = Sector::query()->where('code', 'SAYUR')->value('id');
-        $this->post('/admin/komoditas', ['sector_id' => $sector, 'name' => 'Tomat', 'growing_days' => 70, 'multi_harvest' => '1'])
+        $this->post('/admin/komoditas', ['sector_id' => $sector, 'name' => 'Tomat', 'growing_days' => 70, 'multi_harvest' => '1', 'estimated_harvest_count' => '8'])
             ->assertSessionHasNoErrors();
-        $this->assertTrue(Commodity::where('name', 'TOMAT')->sole()->multi_harvest);
+        $tomat = Commodity::where('name', 'TOMAT')->sole();
+        $this->assertTrue($tomat->multi_harvest);
+        $this->assertSame(8, $tomat->estimated_harvest_count);
+        $this->get('/admin/komoditas')->assertSee('Dipanen berkali-kali · ± 8×');
 
-        $this->post('/admin/komoditas', ['sector_id' => $sector, 'name' => 'Kangkung', 'growing_days' => 25])->assertSessionHasNoErrors();
-        $this->assertFalse(Commodity::where('name', 'KANGKUNG')->sole()->multi_harvest);
+        // Tanpa tanda dipanen berkali-kali, perkiraan diabaikan.
+        $this->post('/admin/komoditas', ['sector_id' => $sector, 'name' => 'Kangkung', 'growing_days' => 25, 'estimated_harvest_count' => '5'])->assertSessionHasNoErrors();
+        $kangkung = Commodity::where('name', 'KANGKUNG')->sole();
+        $this->assertFalse($kangkung->multi_harvest);
+        $this->assertNull($kangkung->estimated_harvest_count);
+
+        $this->post('/admin/komoditas', ['sector_id' => $sector, 'name' => 'Terong', 'growing_days' => 60, 'multi_harvest' => '1', 'estimated_harvest_count' => '1'])
+            ->assertSessionHasErrors('estimated_harvest_count');
     }
 
     private function plantingData(Commodity $commodity, array $overrides = []): array
@@ -320,29 +329,39 @@ class HarvestTest extends TestCase
         ];
     }
 
-    public function test_planting_form_records_whether_the_crop_is_harvested_once_or_repeatedly(): void
+    public function test_harvest_type_follows_the_commodity_automatically(): void
     {
+        $this->cabai->update(['estimated_harvest_count' => 10]);
         $kangkung = Commodity::factory()->inSector('SAYUR')->create(['name' => 'KANGKUNG', 'multi_harvest' => false]);
 
         $this->get('/admin/produksi/vegetable/tambah')->assertOk()
-            ->assertSee('Jenis panen')->assertSee('Sekali panen')->assertSee('Beberapa kali panen');
+            ->assertDontSee('name="multi_harvest"', false)
+            ->assertSee('Perkiraan berapa kali panen')->assertSee('menu Komoditas');
 
-        // Tanpa pilihan: mengikuti komoditas. Dengan pilihan: pilihan itu.
-        $this->post('/admin/produksi/vegetable', $this->plantingData($this->cabai))->assertSessionHasNoErrors();
-        $this->post('/admin/produksi/vegetable', $this->plantingData($kangkung))->assertSessionHasNoErrors();
-        $this->post('/admin/produksi/vegetable', $this->plantingData($kangkung, ['multi_harvest' => '1']))->assertSessionHasNoErrors();
-        $this->post('/admin/produksi/vegetable', $this->plantingData($this->cabai, ['multi_harvest' => '0']))->assertSessionHasNoErrors();
-        $this->post('/admin/produksi/vegetable', $this->plantingData($kangkung, ['multi_harvest' => 'ya']))->assertSessionHasErrors('multi_harvest');
+        $create = function (Commodity $commodity, array $overrides = []): Production {
+            $this->post('/admin/produksi/vegetable', $this->plantingData($commodity, $overrides))->assertSessionHasNoErrors();
 
-        $this->assertSame([true, false, true, false], Production::query()->whereKeyNot($this->planting->id)
-            ->orderBy('id')->pluck('multi_harvest')->all());
+            return Production::query()->latest('id')->firstOrFail();
+        };
+
+        // Cabai: beberapa kali panen, perkiraan dari komoditas atau isian sendiri.
+        $this->assertSame([true, 10], [$create($this->cabai)->multi_harvest, $create($this->cabai)->estimated_harvest_count]);
+        $this->assertSame(6, $create($this->cabai, ['estimated_harvest_count' => '6'])->estimated_harvest_count);
+        $this->assertNull($create($this->cabai, ['estimated_harvest_count' => ''])->estimated_harvest_count);
+
+        // Kangkung: sekali panen, pilihan dari form diabaikan.
+        $single = $create($kangkung, ['multi_harvest' => '1', 'estimated_harvest_count' => '5']);
+        $this->assertFalse($single->multi_harvest);
+        $this->assertNull($single->estimated_harvest_count);
+
+        $this->post('/admin/produksi/vegetable', $this->plantingData($this->cabai, ['estimated_harvest_count' => '1']))
+            ->assertSessionHasErrors('estimated_harvest_count');
 
         // Olahan hasil selalu sekali produksi.
         $olahan = Commodity::factory()->inSector('OLAHAN_HASIL')->create(['multi_harvest' => true]);
-        $this->get('/admin/produksi/processed-products/tambah')->assertOk()->assertDontSee('Jenis produksi');
         $this->post('/admin/produksi/processed-products', [
             'farmer_group_id' => $this->group->id, 'commodity_id' => $olahan->id, 'start_date' => '2026-06-01',
-            'base_ingredient' => 'Singkong', 'brand' => 'Renyah', 'multi_harvest' => '1',
+            'base_ingredient' => 'Singkong', 'brand' => 'Renyah',
         ])->assertSessionHasNoErrors();
         $this->assertFalse(Production::query()->where('commodity_id', $olahan->id)->sole()->multi_harvest);
     }
@@ -365,28 +384,53 @@ class HarvestTest extends TestCase
         $this->assertSame(1, $this->planting->harvests()->count());
     }
 
-    public function test_changing_the_harvest_type_of_a_planting(): void
+    public function test_changing_the_commodity_updates_plantings_not_yet_harvested(): void
     {
-        $this->post($this->url(), $this->harvestData())->assertSessionHasNoErrors();
-        $this->assertFalse($this->planting->refresh()->harvest_completed);
+        $kangkung = Commodity::factory()->inSector('SAYUR')->create(['name' => 'KANGKUNG', 'multi_harvest' => false]);
+        $pendingCabai = Production::factory()->for($this->group)->for($this->cabai)->pending('2026-07-01')->create();
+        $pendingKangkung = Production::factory()->for($this->group)->for($kangkung)->pending('2026-07-01')->create();
+        $this->post($this->url(), $this->harvestData())->assertSessionHasNoErrors(); // cabai ini sudah panen ke-1
 
-        $edit = "/admin/produksi/vegetable/{$this->planting->id}";
-        $this->get("{$edit}/ubah")->assertOk()->assertSee('Data ini sudah 1× panen');
+        $commodity = fn (Commodity $c, array $data) => $this->put("/admin/komoditas/{$c->id}", [
+            'sector_id' => $c->sector_id, 'name' => $c->name, 'growing_days' => 60, ...$data,
+        ])->assertSessionHasNoErrors();
 
-        // Menjadi sekali panen: yang sudah dipanen dianggap selesai.
-        $this->put($edit, $this->plantingData($this->cabai, ['start_date' => '2026-03-01', 'estimated_harvest_date' => '2026-05-20', 'multi_harvest' => '0']))
-            ->assertSessionHasNoErrors();
+        // Cabai tidak lagi dipanen berkali-kali: yang belum dipanen ikut, yang sudah dipanen tetap.
+        $commodity($this->cabai, []);
+        $this->assertFalse($pendingCabai->refresh()->multi_harvest);
         $this->planting->refresh();
-        $this->assertFalse($this->planting->multi_harvest);
-        $this->assertTrue($this->planting->harvest_completed);
+        $this->assertTrue($this->planting->multi_harvest);
+        $this->assertFalse($this->planting->harvest_completed);
 
-        // Kembali ke beberapa kali panen: tetap selesai sampai dibuka lagi.
-        $this->put($edit, $this->plantingData($this->cabai, ['start_date' => '2026-03-01', 'estimated_harvest_date' => '2026-05-20', 'multi_harvest' => '1']))
-            ->assertSessionHasNoErrors();
-        $this->assertTrue($this->planting->refresh()->harvest_completed);
-        $this->put($this->url('/selesai'), ['completed' => '0'])->assertRedirect();
+        // Kangkung menjadi dipanen berkali-kali dengan perkiraan 4×.
+        $commodity($kangkung, ['multi_harvest' => '1', 'estimated_harvest_count' => '4']);
+        $pendingKangkung->refresh();
+        $this->assertTrue($pendingKangkung->multi_harvest);
+        $this->assertSame(4, $pendingKangkung->estimated_harvest_count);
+
+        // Mengganti komoditas data tanam yang belum dipanen ikut komoditas barunya.
+        $this->put("/admin/produksi/vegetable/{$pendingKangkung->id}", $this->plantingData($this->cabai->refresh()))->assertSessionHasNoErrors();
+        $this->assertFalse($pendingKangkung->refresh()->multi_harvest);
+
+        $this->get("/admin/produksi/vegetable/{$this->planting->id}/ubah")->assertOk()->assertSee('Sudah 1× panen, jadi jenis panennya tetap.');
+    }
+
+    public function test_estimated_harvest_count_guides_the_harvest_form(): void
+    {
+        $this->planting->update(['estimated_harvest_count' => 2]);
+        $this->post($this->url(), $this->harvestData())->assertSessionHasNoErrors();
+
+        $this->get('/admin/produksi/vegetable?status=ongoing')->assertSee('1 dari ±2× panen');
+        $this->get($this->url())->assertSee('(perkiraan ± 2×)');
+        $this->get($this->url('/catat'))->assertOk()
+            ->assertSee('Ini panen ke-2 dari perkiraan ± 2× panen.')
+            ->assertSee('Sesuai perkiraan, ini panen terakhir');
+
+        // Tanaman ternyata masih berbuah: tetap bisa dilanjutkan.
+        $this->post($this->url(), $this->harvestData(['harvest_date' => '2026-06-01']))->assertSessionHasNoErrors();
         $this->assertFalse($this->planting->refresh()->harvest_completed);
-        $this->get($this->url('/catat'))->assertOk()->assertSee('Setelah panen ini');
+        $this->get($this->url())->assertSee('Sudah mencapai perkiraan ± 2× panen.');
+        $this->get($this->url('/catat'))->assertSee('Ini panen ke-3 dari perkiraan ± 2× panen.');
     }
 
     public function test_late_plantings_offer_a_shortcut_to_record_a_crop_failure(): void

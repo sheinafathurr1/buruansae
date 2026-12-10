@@ -52,14 +52,7 @@ class ProductionRecorder
     public function update(SectorType $sector, Production $production, array $data): Production
     {
         return DB::transaction(function () use ($sector, $production, $data) {
-            $production->fill($this->productionAttributes($sector, $data, $production));
-
-            // Diubah menjadi sekali panen padahal sudah dipanen: siklusnya selesai.
-            if (! $production->harvestsRepeatedly($sector) && $production->harvest_count > 0) {
-                $production->harvest_completed = true;
-            }
-
-            $production->save();
+            $production->update($this->productionAttributes($sector, $data, $production));
             $this->syncSectorDetails($sector, $production, $data);
             ActivityLog::record(ActivityAction::PlantingUpdated, $sector, $production, $this->plantingDetail($sector, $production));
 
@@ -252,6 +245,13 @@ class ProductionRecorder
 
     private function productionAttributes(SectorType $sector, array $data, ?Production $production = null): array
     {
+        $commodity = Commodity::query()->findOrFail($data['commodity_id'], ['id', 'growing_days', 'multi_harvest', 'estimated_harvest_count']);
+
+        // Jenis panen otomatis mengikuti komoditas; setelah mulai dipanen tidak berubah lagi.
+        $repeated = $sector->allowsMultipleHarvests() && ($production?->harvest_count > 0
+            ? $production->multi_harvest
+            : $commodity->multi_harvest);
+
         $attributes = [
             'farmer_group_id' => $data['farmer_group_id'],
             'commodity_id' => $data['commodity_id'],
@@ -259,20 +259,17 @@ class ProductionRecorder
             'start_date' => $data['start_date'],
             'initial_quantity' => $sector->initialQuantityLabel() ? $data['initial_quantity'] : null,
             'notes' => $data['notes'] ?? null,
-            'multi_harvest' => match (true) {
-                ! $sector->allowsMultipleHarvests() => false,
-                isset($data['multi_harvest']) => (bool) $data['multi_harvest'],
-                $production !== null => $production->multi_harvest,
-                default => (bool) Commodity::query()->whereKey($data['commodity_id'])->value('multi_harvest'),
-            },
+            'multi_harvest' => $repeated,
+            // Tidak dikirim → angka bawaan komoditas; dikosongkan → tidak diketahui.
+            'estimated_harvest_count' => $repeated
+                ? (array_key_exists('estimated_harvest_count', $data) ? $data['estimated_harvest_count'] : $commodity->estimated_harvest_count)
+                : null,
         ];
 
         if ($sector->tracksHarvestEstimate()) {
-            $growingDays = Commodity::query()->whereKey($data['commodity_id'])->value('growing_days');
-
             $attributes['estimated_harvest_quantity'] = $data['estimated_harvest_quantity'];
             $attributes['estimated_harvest_date'] = $data['estimated_harvest_date']
-                ?? self::estimateHarvestDate($data['start_date'], $growingDays);
+                ?? self::estimateHarvestDate($data['start_date'], $commodity->growing_days);
         }
 
         return $attributes;

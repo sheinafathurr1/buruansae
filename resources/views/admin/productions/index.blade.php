@@ -152,8 +152,8 @@
                                             <span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold ring-1 {{ $lossTones[$production->harvest_outcome->value] }}">{{ $production->harvest_outcome === App\Enums\HarvestOutcome::TotalLoss ? 'Gagal total' : 'Ada gagal '.$term }}</span>
                                         @endif
                                         <span class="mt-1 block text-xs text-slate-600">
-                                            @if ($production->harvest_count > 1)
-                                                {{ $production->harvest_count }}× {{ $term }} · total {{ format_quantity($production->harvest_quantity, $unit) }}
+                                            @if ($production->harvest_count > 1 || ($state === 'ongoing' && $production->estimated_harvest_count))
+                                                {{ $production->harvest_count }}@if ($production->multi_harvest && $production->estimated_harvest_count) dari ±{{ $production->estimated_harvest_count }}@endif× {{ $term }} · total {{ format_quantity($production->harvest_quantity, $unit) }}
                                                 <span class="block">terakhir {{ format_date($production->last_harvest_date) }}</span>
                                             @else
                                                 {{ format_date($production->harvest_date) }} · {{ format_quantity($production->harvest_quantity, $unit) }}

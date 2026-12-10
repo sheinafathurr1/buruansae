@@ -25,6 +25,9 @@
             <div>
                 <dt class="text-xs text-slate-500">Jenis {{ strtolower($sector->harvestTerm()) }}</dt>
                 <dd class="font-semibold text-slate-900">{{ $production->multi_harvest ? 'Beberapa kali' : 'Sekali' }} {{ strtolower($sector->harvestTerm()) }}</dd>
+                @if ($production->multi_harvest && $production->estimated_harvest_count)
+                    <dd class="text-xs text-slate-500">perkiraan ± {{ $production->estimated_harvest_count }}×</dd>
+                @endif
             </div>
         @endif
         @if ($production->harvest_count > 0)

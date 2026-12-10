@@ -59,7 +59,7 @@
                                         <span>
                                             <span class="font-semibold text-slate-900">{{ display_name($commodity->name) }}</span>
                                             @if ($commodity->multi_harvest)
-                                                <span class="block text-xs text-teal-700">Dipanen berkali-kali</span>
+                                                <span class="block text-xs text-teal-700">Dipanen berkali-kali{{ $commodity->estimated_harvest_count ? ' · ± '.$commodity->estimated_harvest_count.'×' : '' }}</span>
                                             @endif
                                         </span>
                                     </div>

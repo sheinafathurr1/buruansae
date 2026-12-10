@@ -46,6 +46,9 @@
                     <p class="num mt-1 text-2xl font-extrabold text-slate-900">{{ $production->harvest_quantity !== null ? format_quantity($production->harvest_quantity, $unit) : '–' }}</p>
                     <p class="mt-1 text-xs text-slate-600">
                         dari {{ $production->harvest_count }}× {{ $term }}
+                        @if ($multiple && $production->estimated_harvest_count)
+                            (perkiraan ± {{ $production->estimated_harvest_count }}×)
+                        @endif
                         @if ($percent !== null)
                             · <span @class(['font-semibold', 'text-amber-700' => $percent < 80])>{{ $percent }}% dari perkiraan</span>
                         @endif
@@ -62,6 +65,9 @@
                     @else
                         <p class="mt-1 flex items-center gap-1.5 text-lg font-bold text-slate-900"><x-heroicon-m-arrow-path class="size-5 text-teal-600" aria-hidden="true" /> Masih dipanen</p>
                         <p class="text-xs text-slate-600">{{ $term }} terakhir {{ format_date($production->last_harvest_date) }}</p>
+                        @if ($production->reachesEstimatedHarvests($production->harvest_count))
+                            <p class="mt-1 text-xs font-semibold text-amber-700">Sudah mencapai perkiraan ± {{ $production->estimated_harvest_count }}× {{ $term }}.</p>
+                        @endif
                     @endif
                     @if ($multiple && $harvests->isNotEmpty())
                         <form method="POST" action="{{ route('admin.productions.harvest.complete', [$sector, $production]) }}" class="mt-2">

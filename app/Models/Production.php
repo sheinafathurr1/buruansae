@@ -25,9 +25,11 @@ use Illuminate\Support\Facades\Auth;
  * ringkasannya (panen pertama, total hasil, foto terbaru, dst.) yang diperbarui
  * oleh ProductionRecorder::refreshSummary().
  *
- * multi_harvest: jenis panen yang dipilih saat data tanam dicatat. Sekali panen
- * berarti panen pertama langsung menutup siklus; beberapa kali panen (cabai,
- * tomat, pohon buah) terus bisa dicatat panennya sampai ditandai selesai.
+ * multi_harvest: jenis panen, otomatis mengikuti komoditasnya saat data tanam
+ * dicatat (dan tetap setelah mulai dipanen). Sekali panen berarti panen pertama
+ * langsung menutup siklus; beberapa kali panen (cabai, tomat, pohon buah) terus
+ * bisa dicatat panennya sampai ditandai selesai. estimated_harvest_count =
+ * perkiraan berapa kali panen (terisi dari komoditas, boleh disesuaikan).
  */
 class Production extends Model
 {
@@ -41,7 +43,7 @@ class Production extends Model
         'farmer_group_id', 'commodity_id', 'planting_category', 'start_date', 'initial_quantity',
         'estimated_harvest_date', 'estimated_harvest_quantity', 'harvest_date', 'harvest_quantity',
         'harvest_head_count', 'harvest_count', 'last_harvest_date', 'harvest_completed', 'harvest_outcome',
-        'multi_harvest', 'selling_price', 'notes', 'image',
+        'multi_harvest', 'estimated_harvest_count', 'selling_price', 'notes', 'image',
     ];
 
     protected function casts(): array
@@ -60,6 +62,7 @@ class Production extends Model
             'harvest_completed' => 'boolean',
             'harvest_outcome' => HarvestOutcome::class,
             'multi_harvest' => 'boolean',
+            'estimated_harvest_count' => 'integer',
             'selling_price' => 'integer',
         ];
     }
@@ -172,6 +175,12 @@ class Production extends Model
     public function acceptsNewHarvest(SectorType $sector): bool
     {
         return (int) $this->harvest_count === 0 || $this->harvestsRepeatedly($sector);
+    }
+
+    /** Panen ke-$number sudah mencapai perkiraan berapa kali panen. */
+    public function reachesEstimatedHarvests(int $number): bool
+    {
+        return $this->estimated_harvest_count !== null && $number >= $this->estimated_harvest_count;
     }
 
     /** URL foto hasil panen, atau null bila belum ada foto atau filenya tidak ada. */

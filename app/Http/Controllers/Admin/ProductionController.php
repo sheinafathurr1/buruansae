@@ -149,7 +149,7 @@ class ProductionController extends Controller
             'sector' => $sector,
             'unit' => $sectorModel->harvest_unit,
             'production' => $production,
-            'commodities' => Commodity::query()->where('sector_id', $sectorModel->id)->orderBy('name')->get(['id', 'name', 'growing_days', 'multi_harvest']),
+            'commodities' => Commodity::query()->where('sector_id', $sectorModel->id)->orderBy('name')->get(['id', 'name', 'growing_days', 'multi_harvest', 'estimated_harvest_count']),
             'groups' => FarmerGroup::query()
                 ->managedBy($user)
                 ->with(['village:id,name,district_id', 'village.district:id,name', 'staff:id,name'])

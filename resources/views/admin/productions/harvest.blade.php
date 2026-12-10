@@ -31,8 +31,9 @@
     $outcome = old('outcome', $editing
         ? ($harvest->outcome?->value ?? HarvestOutcome::Normal->value)
         : (HarvestOutcome::tryFrom((string) request()->query('outcome'))?->value ?? HarvestOutcome::Normal->value));
-    // Beberapa kali panen: panen pertama → masih dipanen lagi; berikutnya → status sekarang.
-    $completed = old('harvest_completed', $production->harvest_count > 0 && $production->harvest_completed ? '1' : '0');
+    // Beberapa kali panen: masih dipanen lagi, kecuali sudah selesai atau panen baru ini mencapai perkiraan berapa kali panen.
+    $lastEstimated = ! $editing && $production->reachesEstimatedHarvests($number);
+    $completed = old('harvest_completed', ($production->harvest_count > 0 && $production->harvest_completed) || $lastEstimated ? '1' : '0');
     $photoRequired = $production->image === null && $harvest->image === null;
     $cancelUrl = $production->harvest_count > 0
         ? route('admin.productions.harvest.index', [$sector, $production])
@@ -165,6 +166,12 @@
             @if ($multiple)
                 <section class="card p-5 sm:p-6" aria-labelledby="lanjut-title">
                     <h2 id="lanjut-title" class="text-base font-bold text-slate-900">Setelah {{ $term }} ini</h2>
+                    @if ($production->estimated_harvest_count)
+                        <p class="mt-1 text-sm text-slate-600">
+                            Ini {{ $term }} ke-{{ $number }} dari perkiraan ± {{ $production->estimated_harvest_count }}× {{ $term }}.
+                            @if ($lastEstimated) Sesuai perkiraan, ini {{ $term }} terakhir; pilih "Masih akan dipanen lagi" bila tanaman masih berproduksi. @endif
+                        </p>
+                    @endif
                     <fieldset class="mt-4">
                         <legend class="sr-only">Apakah masih akan dipanen lagi?</legend>
                         <div class="grid gap-3 sm:grid-cols-2">

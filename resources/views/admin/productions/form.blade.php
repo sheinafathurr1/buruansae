@@ -11,19 +11,21 @@
         'rw' => $g->rw,
     ]]);
     $growingDays = $commodities->mapWithKeys(fn ($c) => [$c->id => $c->growing_days]);
-    $multiHarvestDefaults = $commodities->mapWithKeys(fn ($c) => [$c->id => (bool) $c->multi_harvest]);
     $repeatable = $sector->allowsMultipleHarvests();
+    $harvestDefaults = $commodities->mapWithKeys(fn ($c) => [$c->id => [
+        'multi' => $repeatable && $c->multi_harvest,
+        'count' => $c->estimated_harvest_count,
+    ]]);
     $term = strtolower($sector->harvestTerm());
-    $examples = $sector->harvestFrequencyExamples();
 
     $state = [
         'groupId' => (string) old('farmer_group_id', $production->farmer_group_id),
         'commodityId' => (string) old('commodity_id', $production->commodity_id),
         'startDate' => old('start_date', $production->start_date?->toDateString()),
         'estimatedDate' => old('estimated_harvest_date', $production->estimated_harvest_date?->toDateString()),
-        // '' = belum dipilih: ikut komoditas saat komoditas dipilih.
-        'multiHarvest' => (string) old('multi_harvest', $editing ? ($production->multi_harvest ? '1' : '0') : ''),
-        'harvestCount' => (int) $production->harvest_count,
+        // Sudah mulai dipanen: jenis panen tidak berubah walau komoditas diganti.
+        'lockedMulti' => $production->harvest_count > 0 ? (bool) $production->multi_harvest : null,
+        'estimatedCount' => (string) old('estimated_harvest_count', $production->estimated_harvest_count),
     ];
     $decimal = fn ($value) => $value !== null ? (float) $value : null;
 @endphp
@@ -39,7 +41,7 @@
 
     <form method="POST" novalidate class="max-w-4xl space-y-6"
           action="{{ $editing ? route('admin.productions.update', [$sector, $production]) : route('admin.productions.store', $sector) }}"
-          x-data="productionForm(@js($state), @js($groupInfo), @js($growingDays), @js($multiHarvestDefaults))">
+          x-data="productionForm(@js($state), @js($groupInfo), @js($growingDays), @js($harvestDefaults))">
         @csrf
         @if ($editing) @method('PUT') @endif
 
@@ -103,31 +105,6 @@
                                   :suffix="$sector->initialQuantityUnit()" :value="old('initial_quantity', $decimal($production->initial_quantity))" />
                 @endif
 
-                @if ($repeatable)
-                    <fieldset class="sm:col-span-2">
-                        <legend class="form-label">Jenis {{ $term }} <span class="text-red-600" aria-hidden="true">*</span></legend>
-                        <p class="-mt-1 mb-2 text-sm text-slate-500">Pilihan awal mengikuti {{ strtolower($sector->commodityLabel()) }} yang dipilih; boleh diubah.</p>
-                        <div class="grid gap-3 sm:grid-cols-2">
-                            @foreach (['0' => ['Sekali '.$term, 'Dipanen satu kali, lalu siklusnya selesai', $examples['once']], '1' => ['Beberapa kali '.$term, 'Dipanen berulang dalam satu siklus sampai tidak berproduksi lagi', $examples['repeated']]] as $value => [$label, $description, $example])
-                                <label class="flex cursor-pointer gap-3 rounded-2xl border border-slate-300 p-4 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50">
-                                    <input type="radio" name="multi_harvest" value="{{ $value }}" x-model="multiHarvest" x-on:change="multiTouched = true"
-                                           @checked($state['multiHarvest'] === (string) $value)
-                                           class="mt-0.5 size-4 border-slate-300 text-brand-600 focus:ring-brand-500">
-                                    <span>
-                                        <span class="block font-semibold text-slate-900">{{ $label }}</span>
-                                        <span class="mt-0.5 block text-sm text-slate-600">{{ $description }}{{ $example !== '' ? ', '.$example : '' }}.</span>
-                                    </span>
-                                </label>
-                            @endforeach
-                        </div>
-                        @error('multi_harvest')<p class="mt-1.5 text-sm text-red-700">{{ $message }}</p>@enderror
-                        @if ($editing && $production->harvest_count > 0)
-                            <p x-show="multiHarvest === '0' && harvestCount > 0" x-cloak class="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
-                                Data ini sudah {{ $production->harvest_count }}× {{ $term }}. Bila diubah menjadi sekali {{ $term }}, siklusnya dianggap selesai dan tidak bisa dicatat {{ $term }} berikutnya.
-                            </p>
-                        @endif
-                    </fieldset>
-                @endif
             </div>
         </section>
 
@@ -137,7 +114,30 @@
                 <p class="mt-1 text-sm text-slate-500">
                     Tanggal perkiraan dihitung otomatis dari {{ strtolower($sector->startDateLabel()) }} + durasi tanam komoditas<span x-show="growingDays" x-cloak> (<span x-text="growingDays"></span> hari)</span>. Boleh diubah bila perlu.
                 </p>
+                @if ($repeatable)
+                    <div class="mt-4 flex items-start gap-3 rounded-2xl bg-slate-50 p-4 text-sm" x-show="commodityId" x-cloak aria-live="polite">
+                        <x-heroicon-o-arrow-path class="mt-0.5 size-5 shrink-0 text-teal-600" aria-hidden="true" x-show="multi" />
+                        <x-heroicon-o-check-circle class="mt-0.5 size-5 shrink-0 text-slate-500" aria-hidden="true" x-show="!multi" />
+                        <p class="text-slate-700">
+                            <span class="font-semibold text-slate-900" x-text="multi ? 'Beberapa kali {{ $term }}' : 'Sekali {{ $term }}'"></span><span x-show="multi">: {{ $term }} dicatat berulang sampai ditandai selesai. Isi perkiraan total hasil semua {{ $term }} dan tanggal {{ $term }} pertama.</span><span x-show="!multi">: {{ $term }} pertama langsung menutup siklus ini.</span>
+                            <span class="block text-xs text-slate-500">
+                                @if ($production->harvest_count > 0)
+                                    Sudah {{ $production->harvest_count }}× {{ $term }}, jadi jenis {{ $term }}nya tetap.
+                                @else
+                                    Otomatis mengikuti {{ strtolower($sector->commodityLabel()) }}@can('admin'); diatur di <a href="{{ route('admin.komoditas.index') }}" class="font-semibold text-brand-700 hover:underline">menu Komoditas</a>@endcan.
+                                @endif
+                            </span>
+                        </p>
+                    </div>
+                @endif
                 <div class="mt-5 grid gap-5 sm:grid-cols-2">
+                    @if ($repeatable)
+                        <div x-show="multi" x-cloak class="sm:col-span-2 sm:max-w-xs">
+                            <x-form.input name="estimated_harvest_count" :label="'Perkiraan berapa kali '.$term" type="number" min="2" max="365" inputmode="numeric" suffix="kali"
+                                          x-model="estimatedCount" x-on:input="countTouched = true" :value="$state['estimatedCount']"
+                                          hint="Terisi dari komoditas bila ada; boleh disesuaikan atau dikosongkan." />
+                        </div>
+                    @endif
                     <x-form.input name="estimated_harvest_quantity" label="Perkiraan jumlah panen" type="number" min="0" step="any" inputmode="decimal" required
                                   :suffix="$unit" :value="old('estimated_harvest_quantity', $decimal($production->estimated_harvest_quantity))" />
                     <div>
