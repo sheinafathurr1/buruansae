@@ -14,11 +14,17 @@
         @endif
         @if ($production->estimated_harvest_date)
             <div>
-                <dt class="text-xs text-slate-500">Perkiraan {{ strtolower($sector->harvestTerm()) }}</dt>
+                <dt class="text-xs text-slate-500">Perkiraan {{ strtolower($sector->harvestTerm()) }}{{ $production->multi_harvest ? ' pertama' : '' }}</dt>
                 <dd class="font-semibold text-slate-900">{{ format_date($production->estimated_harvest_date) }}</dd>
                 @if ($production->estimated_harvest_quantity !== null)
-                    <dd class="text-xs text-slate-500">± {{ format_quantity($production->estimated_harvest_quantity, $unit) }}</dd>
+                    <dd class="text-xs text-slate-500">± {{ format_quantity($production->estimated_harvest_quantity, $unit) }}{{ $production->multi_harvest ? ' (total semua '.strtolower($sector->harvestTerm()).')' : '' }}</dd>
                 @endif
+            </div>
+        @endif
+        @if ($production->multi_harvest && $production->estimated_harvest_end_date)
+            <div>
+                <dt class="text-xs text-slate-500">Perkiraan akhir {{ strtolower($sector->harvestTerm()) }}</dt>
+                <dd @class(['font-semibold', 'text-amber-700' => $production->harvestPeriodEnded() && ! $production->harvest_completed, 'text-slate-900' => ! $production->harvestPeriodEnded() || $production->harvest_completed])>{{ format_date($production->estimated_harvest_end_date) }}</dd>
             </div>
         @endif
         @if ($sector->allowsMultipleHarvests())

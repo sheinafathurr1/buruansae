@@ -191,14 +191,14 @@ jalankan `npm install` lalu `npm run dev` (selama mengembangkan) atau `npm run b
 php artisan test
 ```
 
-138 pengujian (unit + fitur) memakai SQLite in-memory, antara lain:
+140 pengujian (unit + fitur) memakai SQLite in-memory, antara lain:
 
 - **Portal**: perhitungan dashboard terhadap data yang totalnya dihitung manual (termasuk kelompok yang sudah dihapus
   & sektor lain yang tidak boleh ikut terhitung), validasi filter, semua halaman, API peta, header keamanan.
 - **Dashboard**: login (username/email, akun nonaktif, pembatasan percobaan), CRUD kelompok & komoditas (termasuk foto),
   input tanam per sektor, input panen (total = jumlah penyaluran, validasi tanggal/foto/harga), panen bertahap
   (panen ke-2 dst., tandai selesai/buka lagi, hapus panen menghitung ulang ringkasan), gagal panen sebagian/total,
-  jenis panen otomatis dari komoditas & perkiraan berapa kali panen (sekali panen langsung selesai), statistik per tanggal tiap kali
+  jenis panen otomatis dari komoditas & perkiraan berapa kali panen serta akhir panen (sekali panen langsung selesai), statistik per tanggal tiap kali
   panen, terlambat panen 7 hari terakhir di portal, hapus data, dan pengosongan cache portal setelah data berubah.
 - **Peran**: staf tidak bisa melihat, mengisi, mengubah, atau menghapus data kelompok lain (termasuk lewat URL/form
   yang diubah), hanya menghapus data yang ia catat, tidak bisa mengubah nama/wilayah kelompok atau membuka menu admin;

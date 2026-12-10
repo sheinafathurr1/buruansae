@@ -12,7 +12,15 @@ const numberFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }
 const pad = (n) => String(n).padStart(2, '0');
 const toIsoDate = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 
-/** Form data tanam: info kelompok & perkiraan tanggal panen otomatis. */
+/** Tanggal ISO + N hari, atau '' bila salah satunya kosong. */
+const addDays = (isoDate, days) => {
+    if (!isoDate || !days) return '';
+    const date = new Date(`${isoDate}T00:00:00`);
+    date.setDate(date.getDate() + Number(days));
+    return toIsoDate(date);
+};
+
+/** Form data tanam: info kelompok, jenis panen, dan perkiraan tanggal panen (pertama & akhir) otomatis. */
 function productionForm(state, groups, growingDays, harvestDefaults = {}) {
     return {
         ...state,
@@ -20,6 +28,7 @@ function productionForm(state, groups, growingDays, harvestDefaults = {}) {
         growingDaysMap: growingDays,
         harvestDefaults,
         autoDate: !state.estimatedDate,
+        autoEnd: !state.endDate,
         /** Perkiraan berapa kali panen yang sudah diisi sendiri tidak ditimpa saat komoditas diganti. */
         countTouched: state.estimatedCount !== '',
 
@@ -36,14 +45,15 @@ function productionForm(state, groups, growingDays, harvestDefaults = {}) {
             return this.growingDaysMap[this.commodityId] ?? null;
         },
         get computedDate() {
-            if (!this.startDate || !this.growingDays) return '';
-            const date = new Date(`${this.startDate}T00:00:00`);
-            date.setDate(date.getDate() + Number(this.growingDays));
-            return toIsoDate(date);
+            return addDays(this.startDate, this.growingDays);
         },
-        get computedLabel() {
-            return this.computedDate
-                ? new Date(`${this.computedDate}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+        /** Perkiraan akhir panen = panen pertama + lama masa panen komoditas. */
+        get computedEndDate() {
+            return this.multi ? addDays(this.estimatedDate, this.harvestDefaults[this.commodityId]?.period) : '';
+        },
+        formatDate(value) {
+            return value
+                ? new Date(`${value}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
                 : '';
         },
         init() {
@@ -53,6 +63,12 @@ function productionForm(state, groups, growingDays, harvestDefaults = {}) {
                 if (this.autoDate && value) this.estimatedDate = value;
             });
             if (this.autoDate && this.computedDate) this.estimatedDate = this.computedDate;
+
+            if (this.endDate && this.endDate === this.computedEndDate) this.autoEnd = true;
+            this.$watch('computedEndDate', (value) => {
+                if (this.autoEnd) this.endDate = value;
+            });
+            if (this.autoEnd && this.computedEndDate) this.endDate = this.computedEndDate;
 
             // Perkiraan berapa kali panen terisi dari komoditas sampai diisi sendiri.
             this.$watch('commodityId', (id) => {

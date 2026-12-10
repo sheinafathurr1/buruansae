@@ -111,6 +111,7 @@ class CommodityController extends Controller
         return $request->safe()->only(['sector_id', 'name', 'growing_days']) + [
             'multi_harvest' => $multi,
             'estimated_harvest_count' => $multi ? $request->validated('estimated_harvest_count') : null,
+            'harvest_period_days' => $multi ? $request->validated('harvest_period_days') : null,
         ];
     }
 

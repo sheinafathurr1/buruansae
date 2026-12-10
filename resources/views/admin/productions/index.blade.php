@@ -158,6 +158,9 @@
                                             @else
                                                 {{ format_date($production->harvest_date) }} · {{ format_quantity($production->harvest_quantity, $unit) }}
                                             @endif
+                                            @if ($state === 'ongoing' && $production->estimated_harvest_end_date)
+                                                <span @class(['block', 'font-semibold text-amber-700' => $production->harvestPeriodEnded()])>perkiraan akhir {{ format_date($production->estimated_harvest_end_date) }}</span>
+                                            @endif
                                         </span>
                                     @elseif ($state === 'late')
                                         <span class="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-red-200">

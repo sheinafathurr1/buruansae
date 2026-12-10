@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Satu siklus produksi (semua sektor): data tanam + ringkasan panennya.
@@ -29,7 +30,9 @@ use Illuminate\Support\Facades\Auth;
  * dicatat (dan tetap setelah mulai dipanen). Sekali panen berarti panen pertama
  * langsung menutup siklus; beberapa kali panen (cabai, tomat, pohon buah) terus
  * bisa dicatat panennya sampai ditandai selesai. estimated_harvest_count =
- * perkiraan berapa kali panen (terisi dari komoditas, boleh disesuaikan).
+ * perkiraan berapa kali panen dan estimated_harvest_end_date = perkiraan akhir
+ * panen (terisi dari komoditas, boleh disesuaikan). Untuk yang dipanen beberapa
+ * kali, estimated_harvest_date adalah perkiraan panen pertama.
  */
 class Production extends Model
 {
@@ -41,7 +44,7 @@ class Production extends Model
 
     protected $fillable = [
         'farmer_group_id', 'commodity_id', 'planting_category', 'start_date', 'initial_quantity',
-        'estimated_harvest_date', 'estimated_harvest_quantity', 'harvest_date', 'harvest_quantity',
+        'estimated_harvest_date', 'estimated_harvest_end_date', 'estimated_harvest_quantity', 'harvest_date', 'harvest_quantity',
         'harvest_head_count', 'harvest_count', 'last_harvest_date', 'harvest_completed', 'harvest_outcome',
         'multi_harvest', 'estimated_harvest_count', 'selling_price', 'notes', 'image',
     ];
@@ -52,6 +55,7 @@ class Production extends Model
             'planting_category' => PlantingCategory::class,
             'start_date' => 'date',
             'estimated_harvest_date' => 'date',
+            'estimated_harvest_end_date' => 'date',
             'harvest_date' => 'date',
             'initial_quantity' => 'decimal:2',
             'estimated_harvest_quantity' => 'decimal:3',
@@ -181,6 +185,20 @@ class Production extends Model
     public function reachesEstimatedHarvests(int $number): bool
     {
         return $this->estimated_harvest_count !== null && $number >= $this->estimated_harvest_count;
+    }
+
+    /** Masih dipanen padahal perkiraan akhir panen sudah lewat. */
+    public function harvestPeriodEnded(?Carbon $today = null): bool
+    {
+        return $this->estimated_harvest_end_date?->lt($today ?? Carbon::today()) ?? false;
+    }
+
+    /** Ekspresi SQL "kolom tanggal + N hari" untuk MariaDB/MySQL & SQLite. */
+    public static function addDaysExpression(string $column, int $days): string
+    {
+        return DB::connection()->getDriverName() === 'sqlite'
+            ? "date({$column}, '+{$days} days')"
+            : "DATE_ADD({$column}, INTERVAL {$days} DAY)";
     }
 
     /** URL foto hasil panen, atau null bila belum ada foto atau filenya tidak ada. */

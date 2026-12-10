@@ -31,8 +31,10 @@
     $outcome = old('outcome', $editing
         ? ($harvest->outcome?->value ?? HarvestOutcome::Normal->value)
         : (HarvestOutcome::tryFrom((string) request()->query('outcome'))?->value ?? HarvestOutcome::Normal->value));
-    // Beberapa kali panen: masih dipanen lagi, kecuali sudah selesai atau panen baru ini mencapai perkiraan berapa kali panen.
-    $lastEstimated = ! $editing && $production->reachesEstimatedHarvests($number);
+    // Beberapa kali panen: masih dipanen lagi, kecuali sudah selesai, atau panen baru ini mencapai
+    // perkiraan berapa kali panen / perkiraan akhir panen.
+    $endDate = $production->estimated_harvest_end_date;
+    $lastEstimated = ! $editing && ($production->reachesEstimatedHarvests($number) || $endDate?->lte(today()));
     $completed = old('harvest_completed', ($production->harvest_count > 0 && $production->harvest_completed) || $lastEstimated ? '1' : '0');
     $photoRequired = $production->image === null && $harvest->image === null;
     $cancelUrl = $production->harvest_count > 0
@@ -166,9 +168,10 @@
             @if ($multiple)
                 <section class="card p-5 sm:p-6" aria-labelledby="lanjut-title">
                     <h2 id="lanjut-title" class="text-base font-bold text-slate-900">Setelah {{ $term }} ini</h2>
-                    @if ($production->estimated_harvest_count)
+                    @if ($production->estimated_harvest_count || $endDate)
                         <p class="mt-1 text-sm text-slate-600">
-                            Ini {{ $term }} ke-{{ $number }} dari perkiraan ± {{ $production->estimated_harvest_count }}× {{ $term }}.
+                            @if ($production->estimated_harvest_count) Ini {{ $term }} ke-{{ $number }} dari perkiraan ± {{ $production->estimated_harvest_count }}× {{ $term }}. @endif
+                            @if ($endDate) Perkiraan akhir {{ $term }}: {{ format_date($endDate) }}. @endif
                             @if ($lastEstimated) Sesuai perkiraan, ini {{ $term }} terakhir; pilih "Masih akan dipanen lagi" bila tanaman masih berproduksi. @endif
                         </p>
                     @endif

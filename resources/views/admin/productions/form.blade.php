@@ -15,8 +15,11 @@
     $harvestDefaults = $commodities->mapWithKeys(fn ($c) => [$c->id => [
         'multi' => $repeatable && $c->multi_harvest,
         'count' => $c->estimated_harvest_count,
+        'period' => $c->harvest_period_days,
     ]]);
     $term = strtolower($sector->harvestTerm());
+    // Dipanen beberapa kali: tanggal perkiraan = panen pertama (label berubah mengikuti jenis panen).
+    $dateLabel = $repeatable ? "multi ? 'Perkiraan {$term} pertama' : 'Perkiraan tanggal {$term}'" : null;
 
     $state = [
         'groupId' => (string) old('farmer_group_id', $production->farmer_group_id),
@@ -26,6 +29,7 @@
         // Sudah mulai dipanen: jenis panen tidak berubah walau komoditas diganti.
         'lockedMulti' => $production->harvest_count > 0 ? (bool) $production->multi_harvest : null,
         'estimatedCount' => (string) old('estimated_harvest_count', $production->estimated_harvest_count),
+        'endDate' => old('estimated_harvest_end_date', $production->estimated_harvest_end_date?->toDateString()),
     ];
     $decimal = fn ($value) => $value !== null ? (float) $value : null;
 @endphp
@@ -119,7 +123,7 @@
                         <x-heroicon-o-arrow-path class="mt-0.5 size-5 shrink-0 text-teal-600" aria-hidden="true" x-show="multi" />
                         <x-heroicon-o-check-circle class="mt-0.5 size-5 shrink-0 text-slate-500" aria-hidden="true" x-show="!multi" />
                         <p class="text-slate-700">
-                            <span class="font-semibold text-slate-900" x-text="multi ? 'Beberapa kali {{ $term }}' : 'Sekali {{ $term }}'"></span><span x-show="multi">: {{ $term }} dicatat berulang sampai ditandai selesai. Isi perkiraan total hasil semua {{ $term }} dan tanggal {{ $term }} pertama.</span><span x-show="!multi">: {{ $term }} pertama langsung menutup siklus ini.</span>
+                            <span class="font-semibold text-slate-900" x-text="multi ? 'Beberapa kali {{ $term }}' : 'Sekali {{ $term }}'"></span><span x-show="multi">: {{ $term }} dicatat berulang sampai ditandai selesai. Isi perkiraan total hasil semua {{ $term }}, tanggal {{ $term }} pertama, dan perkiraan akhir {{ $term }}.</span><span x-show="!multi">: {{ $term }} pertama langsung menutup siklus ini.</span>
                             <span class="block text-xs text-slate-500">
                                 @if ($production->harvest_count > 0)
                                     Sudah {{ $production->harvest_count }}× {{ $term }}, jadi jenis {{ $term }}nya tetap.
@@ -130,21 +134,31 @@
                         </p>
                     </div>
                 @endif
+                {{-- Urutan grid: jumlah | berapa kali, lalu panen pertama | akhir panen (dua yang kanan hanya untuk beberapa kali panen). --}}
                 <div class="mt-5 grid gap-5 sm:grid-cols-2">
+                    <x-form.input name="estimated_harvest_quantity" label="Perkiraan jumlah panen" type="number" min="0" step="any" inputmode="decimal" required
+                                  :suffix="$unit" :value="old('estimated_harvest_quantity', $decimal($production->estimated_harvest_quantity))" />
                     @if ($repeatable)
-                        <div x-show="multi" x-cloak class="sm:col-span-2 sm:max-w-xs">
+                        <div x-show="multi" x-cloak>
                             <x-form.input name="estimated_harvest_count" :label="'Perkiraan berapa kali '.$term" type="number" min="2" max="365" inputmode="numeric" suffix="kali"
                                           x-model="estimatedCount" x-on:input="countTouched = true" :value="$state['estimatedCount']"
                                           hint="Terisi dari komoditas bila ada; boleh disesuaikan atau dikosongkan." />
                         </div>
                     @endif
-                    <x-form.input name="estimated_harvest_quantity" label="Perkiraan jumlah panen" type="number" min="0" step="any" inputmode="decimal" required
-                                  :suffix="$unit" :value="old('estimated_harvest_quantity', $decimal($production->estimated_harvest_quantity))" />
                     <div>
-                        <x-form.input name="estimated_harvest_date" label="Perkiraan tanggal panen" type="date" x-model="estimatedDate" x-on:input="autoDate = false" :value="$state['estimatedDate']" />
+                        <x-form.input name="estimated_harvest_date" label="Perkiraan tanggal panen" type="date" x-model="estimatedDate" x-on:input="autoDate = false" :value="$state['estimatedDate']"
+                                      :dynamic-label="$dateLabel" />
                         <button type="button" x-show="!autoDate && computedDate" x-cloak @click="autoDate = true; estimatedDate = computedDate"
-                                class="mt-1.5 text-sm font-semibold text-brand-700 hover:underline">Pakai tanggal otomatis (<span x-text="computedLabel"></span>)</button>
+                                class="mt-1.5 text-sm font-semibold text-brand-700 hover:underline">Pakai tanggal otomatis (<span x-text="formatDate(computedDate)"></span>)</button>
                     </div>
+                    @if ($repeatable)
+                        <div x-show="multi" x-cloak>
+                            <x-form.input name="estimated_harvest_end_date" :label="'Perkiraan akhir '.$term" type="date" x-model="endDate" x-on:input="autoEnd = false" :value="$state['endDate']"
+                                          x-bind:disabled="!multi" :hint="'Kapan '.$term.' terakhir diperkirakan. Terisi otomatis dari '.$term.' pertama + lama masa '.$term.' komoditas.'" />
+                            <button type="button" x-show="!autoEnd && computedEndDate" x-cloak @click="autoEnd = true; endDate = computedEndDate"
+                                    class="mt-1.5 text-sm font-semibold text-brand-700 hover:underline">Pakai tanggal otomatis (<span x-text="formatDate(computedEndDate)"></span>)</button>
+                        </div>
+                    @endif
                 </div>
             </section>
         @endif

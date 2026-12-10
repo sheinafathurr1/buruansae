@@ -68,6 +68,11 @@
                         @if ($production->reachesEstimatedHarvests($production->harvest_count))
                             <p class="mt-1 text-xs font-semibold text-amber-700">Sudah mencapai perkiraan ± {{ $production->estimated_harvest_count }}× {{ $term }}.</p>
                         @endif
+                        @if ($production->harvestPeriodEnded())
+                            <p class="mt-1 text-xs font-semibold text-amber-700">Perkiraan akhir {{ $term }} ({{ format_date($production->estimated_harvest_end_date) }}) sudah lewat.</p>
+                        @elseif ($production->estimated_harvest_end_date)
+                            <p class="text-xs text-slate-600">Perkiraan akhir {{ $term }} {{ format_date($production->estimated_harvest_end_date) }}</p>
+                        @endif
                     @endif
                     @if ($multiple && $harvests->isNotEmpty())
                         <form method="POST" action="{{ route('admin.productions.harvest.complete', [$sector, $production]) }}" class="mt-2">

@@ -51,6 +51,10 @@ class ProductionRequest extends FormRequest
             'estimated_harvest_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:start_date'],
             // Jenis panen mengikuti komoditas (ProductionRecorder); perkiraan berapa kali panen boleh disesuaikan.
             'estimated_harvest_count' => ['nullable', 'integer', 'min:2', 'max:365'],
+            'estimated_harvest_end_date' => [
+                'nullable', 'date_format:Y-m-d',
+                'after_or_equal:'.($this->filled('estimated_harvest_date') ? 'estimated_harvest_date' : 'start_date'),
+            ],
             'notes' => ['nullable', 'string', 'max:255'],
 
             // Olahan hasil
@@ -85,6 +89,7 @@ class ProductionRequest extends FormRequest
             'estimated_harvest_quantity' => 'perkiraan jumlah panen',
             'estimated_harvest_date' => 'perkiraan tanggal panen',
             'estimated_harvest_count' => 'perkiraan berapa kali panen',
+            'estimated_harvest_end_date' => 'perkiraan akhir panen',
             'notes' => 'keterangan',
             'base_ingredient' => 'bahan dasar',
             'brand' => 'merek',

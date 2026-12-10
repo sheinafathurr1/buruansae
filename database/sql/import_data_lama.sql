@@ -461,6 +461,39 @@ UPDATE `productions` p
 JOIN `commodities` c ON c.id = p.commodity_id
 SET p.multi_harvest = c.multi_harvest;
 
+-- Angka bawaan sayuran yang dipanen berulang: perkiraan berapa kali panen &
+-- lama masa panen (hari), lalu perkiraan data tanam yang masih dipanen
+-- (akhir panen = perkiraan panen pertama + masa panen). Sama dengan migrasi
+-- 2026_12_11_000100 dan 2026_12_12_000100_add_harvest_period.
+UPDATE `commodities` c
+JOIN `sectors` s ON s.id = c.sector_id
+JOIN (
+            SELECT 'CABAI' AS name, 12 AS harvests, 90 AS days
+  UNION ALL SELECT 'CABE', 12, 90
+  UNION ALL SELECT 'TOMAT', 10, 45
+  UNION ALL SELECT 'TERONG', 12, 60
+  UNION ALL SELECT 'TERUNG', 12, 60
+  UNION ALL SELECT 'KACANG PANJANG', 10, 30
+  UNION ALL SELECT 'BUNCIS', 7, 21
+  UNION ALL SELECT 'MENTIMUN', 8, 25
+  UNION ALL SELECT 'TIMUN', 8, 25
+  UNION ALL SELECT 'PARE', 10, 45
+  UNION ALL SELECT 'OKRA', 15, 45
+  UNION ALL SELECT 'PAPRIKA', 6, 60
+  UNION ALL SELECT 'KECIPIR', 10, 60
+  UNION ALL SELECT 'LABU SIAM', 12, 120
+) d ON c.name = d.name OR c.name LIKE CONCAT(d.name, ' %')
+SET c.estimated_harvest_count = COALESCE(c.estimated_harvest_count, d.harvests),
+    c.harvest_period_days = COALESCE(c.harvest_period_days, d.days)
+WHERE s.code = 'SAYUR' AND c.multi_harvest = 1;
+
+UPDATE `productions` p
+JOIN `commodities` c ON c.id = p.commodity_id
+SET p.estimated_harvest_count = COALESCE(p.estimated_harvest_count, c.estimated_harvest_count),
+    p.estimated_harvest_end_date = COALESCE(p.estimated_harvest_end_date,
+        DATE_ADD(p.estimated_harvest_date, INTERVAL c.harvest_period_days DAY))
+WHERE p.multi_harvest = 1 AND p.harvest_completed = 0;
+
 
 -- -----------------------------------------------------------------------------
 -- 6. REKAP BULANAN

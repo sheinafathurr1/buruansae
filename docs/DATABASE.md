@@ -47,7 +47,7 @@ Perbedaan dari paket `newdb/` asli:
 | `villages` | Kelurahan (+ `district_id`, `latitude`, `longitude`) |
 | `farmer_groups` | Kelompok Buruan SAE (RW, ketua, kontak, luas & status lahan, `is_active`). Penanggung jawabnya: petugas di `farmer_group_user` |
 | `sectors` | 8 sektor + `harvest_unit` (satuan hasil: `kg`, atau `pohon` untuk bibit) |
-| `commodities` | Komoditas per sektor (+ `growing_days`, `image`, `multi_harvest` = dipanen berkali-kali, `estimated_harvest_count` = perkiraan berapa kali panen) |
+| `commodities` | Komoditas per sektor (+ `growing_days`, `image`, `multi_harvest` = dipanen berkali-kali, `estimated_harvest_count` = perkiraan berapa kali panen, `harvest_period_days` = lama masa panen dari panen pertama sampai terakhir) |
 | `productions` | Satu siklus tanam → panen untuk **semua** sektor. Kolom `harvest_*` = ringkasan semua panennya (lihat di bawah) |
 | `harvests` | Tiap kali panen satu siklus: tanggal, hasil (`quantity`), ekor, harga jual, foto, dan kondisi: `outcome` (`normal` / `partial_loss` gagal sebagian / `total_loss` gagal total), `loss_cause` (hama, penyakit, cuaca, banjir, kekeringan, dicuri, lainnya), `lost_quantity` (perkiraan hasil yang hilang), `notes` |
 | `recipient_categories` | Kategori penerima hasil (KP, Stunting, MM, Lansia, Posyandu, ..., Dijual) |
@@ -89,6 +89,7 @@ dicatat, diubah, atau dihapus:
 | `harvest_completed` | `1` = selesai (tidak dipanen lagi), `0` = belum panen atau masih akan dipanen lagi |
 | `multi_harvest` | Jenis panen, **otomatis dari `commodities.multi_harvest`**: `0` = sekali panen (panen pertama langsung menutup siklus), `1` = beberapa kali panen. Tidak berubah lagi setelah mulai dipanen; olahan hasil selalu `0` |
 | `estimated_harvest_count` | Perkiraan berapa kali panen (hanya beberapa kali panen). Terisi dari `commodities.estimated_harvest_count`, boleh diubah di form data tanam |
+| `estimated_harvest_end_date` | Perkiraan akhir panen (hanya beberapa kali panen) = `estimated_harvest_date` (untuk jenis ini berarti perkiraan panen **pertama**) + `commodities.harvest_period_days`; boleh diubah. Sudah lewat → form panen menyarankan "Selesai" |
 | `harvest_outcome` | `normal`, `partial_loss` (ada panen yang gagal), atau `total_loss` (semua panennya gagal total) |
 | `image` | Foto panen terbaru |
 
@@ -103,6 +104,14 @@ Migration `2026_12_11_000100_add_estimated_harvest_count` menambah perkiraan ber
 jenis panen data tanam yang belum dipanen dengan komoditasnya. Mengubah tanda "Dipanen berkali-kali" atau perkiraannya
 di menu Komoditas ikut memperbarui data tanam yang belum dipanen (perkiraan juga mengisi siklus berjalan yang masih
 kosong); yang sudah dipanen tidak berubah jenisnya.
+
+Migration `2026_12_12_000100_add_harvest_period` menambah `commodities.harvest_period_days` dan
+`productions.estimated_harvest_end_date`. Sayuran yang umum dipanen berulang mendapat angka bawaan bila admin belum
+mengisinya (cocok persis atau "NAMA ...", mis. CABAI RAWIT): cabai/cabe 12× / 90 hari, tomat 10× / 45, terong/terung
+12× / 60, kacang panjang 10× / 30, buncis 7× / 21, mentimun/timun 8× / 25, pare 10× / 45, okra 15× / 45, paprika 6× / 60,
+kecipir 10× / 60, labu siam 12× / 120. Buah tidak diisi karena sangat beragam. Data tanam beberapa kali panen yang
+belum selesai ikut mendapat perkiraan berapa kali panen dan akhir panen yang masih kosong; begitu juga saat angka di
+menu Komoditas diubah.
 
 Keterangan gagal panen tersimpan di `harvests.notes` (wajib bila penyebabnya "lainnya"), bersama `loss_cause` dan
 `lost_quantity`.

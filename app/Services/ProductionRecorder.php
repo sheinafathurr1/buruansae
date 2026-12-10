@@ -200,7 +200,10 @@ class ProductionRecorder
         ])->save();
     }
 
-    /** Perkiraan tanggal panen = tanggal tanam + durasi tanam komoditas. */
+    /**
+     * Perkiraan tanggal panen = tanggal tanam + durasi tanam komoditas; juga
+     * perkiraan akhir panen = panen pertama + lama masa panen.
+     */
     public static function estimateHarvestDate(?string $startDate, ?int $growingDays): ?string
     {
         if (! $startDate || ! $growingDays) {
@@ -245,7 +248,7 @@ class ProductionRecorder
 
     private function productionAttributes(SectorType $sector, array $data, ?Production $production = null): array
     {
-        $commodity = Commodity::query()->findOrFail($data['commodity_id'], ['id', 'growing_days', 'multi_harvest', 'estimated_harvest_count']);
+        $commodity = Commodity::query()->findOrFail($data['commodity_id'], ['id', 'growing_days', 'multi_harvest', 'estimated_harvest_count', 'harvest_period_days']);
 
         // Jenis panen otomatis mengikuti komoditas; setelah mulai dipanen tidak berubah lagi.
         $repeated = $sector->allowsMultipleHarvests() && ($production?->harvest_count > 0
@@ -270,6 +273,10 @@ class ProductionRecorder
             $attributes['estimated_harvest_quantity'] = $data['estimated_harvest_quantity'];
             $attributes['estimated_harvest_date'] = $data['estimated_harvest_date']
                 ?? self::estimateHarvestDate($data['start_date'], $commodity->growing_days);
+            // Dipanen beberapa kali: tanggal di atas = panen pertama, ini = perkiraan panen terakhir.
+            $attributes['estimated_harvest_end_date'] = $repeated
+                ? ($data['estimated_harvest_end_date'] ?? self::estimateHarvestDate($attributes['estimated_harvest_date'], $commodity->harvest_period_days))
+                : null;
         }
 
         return $attributes;

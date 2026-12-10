@@ -68,6 +68,9 @@ class DemoSeeder extends Seeder
     /** Komoditas contoh yang dipanen berkali-kali dari satu kali tanam. */
     private const MULTI_HARVEST = ['CABAI RAWIT', 'TOMAT', 'TERONG', 'JERUK', 'JAMBU KRISTAL', 'PEPAYA', 'AYAM PETELUR'];
 
+    /** Nama => [perkiraan berapa kali panen, lama masa panen (hari)]; komoditas berkali-kali lainnya [6, null]. */
+    private const HARVEST_DEFAULTS = ['CABAI RAWIT' => [12, 90], 'TOMAT' => [10, 45], 'TERONG' => [12, 60]];
+
     /** Sektor yang mencatat gagal panen (sama dengan SectorType::tracksCropFailure()). */
     private const CROP_FAILURE_SECTORS = ['SAYUR', 'BUAH', 'TANAMAN_OBAT', 'IKAN', 'TERNAK', 'BIBIT'];
 
@@ -125,7 +128,7 @@ class DemoSeeder extends Seeder
 
             foreach ($sectors as $code) {
                 foreach (range(1, mt_rand(2, 6)) as $_) {
-                    [$commodityId, $growingDays, $multiHarvest, $estimatedHarvests] = $commodities[$code][array_rand($commodities[$code])];
+                    [$commodityId, $growingDays, $multiHarvest, $estimatedHarvests, $harvestPeriod] = $commodities[$code][array_rand($commodities[$code])];
                     [[$initMin, $initMax], [$estMin, $estMax]] = self::QUANTITIES[$code];
                     $estimate = $this->decimal($estMin, $estMax);
                     $start = $today->copy()->subDays(mt_rand(5, 260));
@@ -138,6 +141,7 @@ class DemoSeeder extends Seeder
                         'start_date' => $start->toDateString(),
                         'initial_quantity' => $initMax > 0 ? mt_rand($initMin, $initMax) : null,
                         'estimated_harvest_date' => null,
+                        'estimated_harvest_end_date' => null,
                         'estimated_harvest_quantity' => null,
                         'harvest_date' => null,
                         'harvest_quantity' => null,
@@ -162,6 +166,7 @@ class DemoSeeder extends Seeder
                     } else {
                         $estimatedDate = $start->copy()->addDays($growingDays + mt_rand(-5, 5));
                         $row['estimated_harvest_date'] = $estimatedDate->toDateString();
+                        $row['estimated_harvest_end_date'] = $harvestPeriod ? $estimatedDate->copy()->addDays($harvestPeriod)->toDateString() : null;
                         $row['estimated_harvest_quantity'] = $estimate;
 
                         // Yang perkiraannya sudah lewat: sebagian besar sudah panen, sisanya terlambat.
@@ -271,7 +276,7 @@ class DemoSeeder extends Seeder
         return $ids;
     }
 
-    /** @return array<string, list<array{0: int, 1: ?int, 2: bool}>> */
+    /** @return array<string, list<array{0: int, 1: ?int, 2: bool, 3: ?int, 4: ?int}>> */
     private function seedCommodities($sectorIds, Carbon $now): array
     {
         $result = [];
@@ -279,19 +284,22 @@ class DemoSeeder extends Seeder
         foreach (self::COMMODITIES as $code => $items) {
             foreach ($items as $name => $days) {
                 $multi = $code !== 'BIBIT' && in_array($name, self::MULTI_HARVEST, true);
+                [$count, $period] = $multi ? (self::HARVEST_DEFAULTS[$name] ?? [6, null]) : [null, null];
                 $result[$code][] = [
                     DB::table('commodities')->insertGetId([
                         'sector_id' => $sectorIds[$code],
                         'name' => $name,
                         'growing_days' => $days,
                         'multi_harvest' => $multi,
-                        'estimated_harvest_count' => $multi ? 6 : null,
+                        'estimated_harvest_count' => $count,
+                        'harvest_period_days' => $period,
                         'created_at' => $now,
                         'updated_at' => $now,
                     ]),
                     $days,
                     $multi,
-                    $multi ? 6 : null,
+                    $count,
+                    $period,
                 ];
             }
         }

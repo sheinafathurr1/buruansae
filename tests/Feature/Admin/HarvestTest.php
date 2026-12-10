@@ -298,21 +298,26 @@ class HarvestTest extends TestCase
     public function test_commodity_form_saves_the_multi_harvest_flag_and_estimate(): void
     {
         $sector = Sector::query()->where('code', 'SAYUR')->value('id');
-        $this->post('/admin/komoditas', ['sector_id' => $sector, 'name' => 'Tomat', 'growing_days' => 70, 'multi_harvest' => '1', 'estimated_harvest_count' => '8'])
-            ->assertSessionHasNoErrors();
+        $this->get('/admin/komoditas/tambah')->assertOk()->assertSee('Lama masa panen');
+        $this->post('/admin/komoditas', [
+            'sector_id' => $sector, 'name' => 'Tomat', 'growing_days' => 70, 'multi_harvest' => '1', 'estimated_harvest_count' => '8', 'harvest_period_days' => '45',
+        ])->assertSessionHasNoErrors();
         $tomat = Commodity::where('name', 'TOMAT')->sole();
         $this->assertTrue($tomat->multi_harvest);
-        $this->assertSame(8, $tomat->estimated_harvest_count);
-        $this->get('/admin/komoditas')->assertSee('Dipanen berkali-kali · ± 8×');
+        $this->assertSame([8, 45], [$tomat->estimated_harvest_count, $tomat->harvest_period_days]);
+        $this->get('/admin/komoditas')->assertSee('Dipanen berkali-kali · ± 8× · ± 45 hari');
 
         // Tanpa tanda dipanen berkali-kali, perkiraan diabaikan.
-        $this->post('/admin/komoditas', ['sector_id' => $sector, 'name' => 'Kangkung', 'growing_days' => 25, 'estimated_harvest_count' => '5'])->assertSessionHasNoErrors();
+        $this->post('/admin/komoditas', [
+            'sector_id' => $sector, 'name' => 'Kangkung', 'growing_days' => 25, 'estimated_harvest_count' => '5', 'harvest_period_days' => '20',
+        ])->assertSessionHasNoErrors();
         $kangkung = Commodity::where('name', 'KANGKUNG')->sole();
         $this->assertFalse($kangkung->multi_harvest);
-        $this->assertNull($kangkung->estimated_harvest_count);
+        $this->assertSame([null, null], [$kangkung->estimated_harvest_count, $kangkung->harvest_period_days]);
 
-        $this->post('/admin/komoditas', ['sector_id' => $sector, 'name' => 'Terong', 'growing_days' => 60, 'multi_harvest' => '1', 'estimated_harvest_count' => '1'])
-            ->assertSessionHasErrors('estimated_harvest_count');
+        $this->post('/admin/komoditas', [
+            'sector_id' => $sector, 'name' => 'Terong', 'growing_days' => 60, 'multi_harvest' => '1', 'estimated_harvest_count' => '1', 'harvest_period_days' => '0',
+        ])->assertSessionHasErrors(['estimated_harvest_count', 'harvest_period_days']);
     }
 
     private function plantingData(Commodity $commodity, array $overrides = []): array
@@ -431,6 +436,61 @@ class HarvestTest extends TestCase
         $this->assertFalse($this->planting->refresh()->harvest_completed);
         $this->get($this->url())->assertSee('Sudah mencapai perkiraan ± 2× panen.');
         $this->get($this->url('/catat'))->assertSee('Ini panen ke-3 dari perkiraan ± 2× panen.');
+    }
+
+    public function test_harvest_end_date_follows_the_harvest_period_of_the_commodity(): void
+    {
+        $this->cabai->update(['estimated_harvest_count' => 12, 'harvest_period_days' => 90]);
+        $kangkung = Commodity::factory()->inSector('SAYUR')->create(['name' => 'KANGKUNG', 'multi_harvest' => false]);
+
+        $this->get('/admin/produksi/vegetable/tambah')->assertOk()
+            ->assertSee('Perkiraan akhir panen')->assertSee('Perkiraan panen pertama');
+
+        $create = function (Commodity $commodity, array $overrides = []): Production {
+            $this->post('/admin/produksi/vegetable', $this->plantingData($commodity, $overrides))->assertSessionHasNoErrors();
+
+            return Production::query()->latest('id')->firstOrFail();
+        };
+
+        // Akhir panen = panen pertama + 90 hari; tanggal panen pertama kosong → tanggal tanam + 75 hari dulu.
+        $this->assertSame('2026-09-29', $create($this->cabai)->estimated_harvest_end_date->toDateString());
+        $this->assertSame('2026-11-13', $create($this->cabai, ['estimated_harvest_date' => ''])->estimated_harvest_end_date->toDateString());
+        $this->assertSame('2026-08-15', $create($this->cabai, ['estimated_harvest_end_date' => '2026-08-15'])->estimated_harvest_end_date->toDateString());
+        $this->assertNull($create($kangkung, ['estimated_harvest_end_date' => '2026-08-15'])->estimated_harvest_end_date, 'Sekali panen tidak punya akhir panen.');
+
+        $this->post('/admin/produksi/vegetable', $this->plantingData($this->cabai, ['estimated_harvest_end_date' => '2026-06-20']))
+            ->assertSessionHasErrors('estimated_harvest_end_date');
+
+        // Masa panen komoditas diubah: data tanam berjalan yang belum punya akhir panen ikut terisi.
+        $this->assertNull($this->planting->estimated_harvest_end_date);
+        $this->put("/admin/komoditas/{$this->cabai->id}", [
+            'sector_id' => $this->cabai->sector_id, 'name' => $this->cabai->name, 'growing_days' => 75, 'multi_harvest' => '1', 'estimated_harvest_count' => '12', 'harvest_period_days' => '20',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('2026-06-09', $this->planting->refresh()->estimated_harvest_end_date->toDateString());
+        $this->assertSame(12, $this->planting->estimated_harvest_count);
+    }
+
+    public function test_a_passed_harvest_end_date_suggests_finishing_the_planting(): void
+    {
+        $this->planting->update(['estimated_harvest_end_date' => '2026-06-10']);
+        $this->post($this->url(), $this->harvestData())->assertSessionHasNoErrors();
+        $this->assertFalse($this->planting->refresh()->harvest_completed);
+
+        $this->get('/admin/produksi/vegetable?status=ongoing')->assertSee('perkiraan akhir 10 Jun 2026');
+        $this->get($this->url())->assertSee('Perkiraan akhir panen (10 Jun 2026) sudah lewat.')
+            ->assertSee('Perkiraan panen pertama');
+        $this->get($this->url('/catat'))->assertOk()
+            ->assertSee('Perkiraan akhir panen: 10 Jun 2026.')
+            ->assertSee('Sesuai perkiraan, ini panen terakhir')
+            ->assertSee('name="harvest_completed" value="1" checked', false);
+
+        // Akhir panen masih jauh: pilihan bawaan tetap "masih akan dipanen lagi".
+        $this->planting->update(['estimated_harvest_end_date' => '2026-08-01']);
+        $this->get($this->url('/catat'))->assertOk()
+            ->assertSee('Perkiraan akhir panen: 1 Agt 2026.')
+            ->assertDontSee('Sesuai perkiraan, ini panen terakhir')
+            ->assertSee('name="harvest_completed" value="0" checked', false);
+        $this->get($this->url())->assertSee('Perkiraan akhir panen 1 Agt 2026');
     }
 
     public function test_late_plantings_offer_a_shortcut_to_record_a_crop_failure(): void

@@ -166,7 +166,7 @@ class HarvestController extends Controller
     {
         $term = strtolower($sector->harvestTerm());
         $message = $sector->allowsMultipleHarvests()
-            ? "Data tanam ini sekali {$term} dan {$term}nya sudah dicatat. Bila tanaman ini dipanen lagi, ubah jenis {$term} di data tanam menjadi \"Beberapa kali {$term}\"."
+            ? "Data tanam ini sekali {$term} dan {$term}nya sudah dicatat. Ubah catatan yang ada bila perlu, atau buat data tanam baru untuk {$term} berikutnya."
             : "Data {$term} untuk data ini sudah dicatat; ubah catatan yang ada bila perlu.";
 
         return redirect()
