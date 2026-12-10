@@ -32,12 +32,12 @@
                 <div x-show="multi" @if (! old('multi_harvest', $commodity->multi_harvest)) x-cloak @endif>
                     <x-form.input name="estimated_harvest_count" label="Perkiraan berapa kali panen" type="number" min="2" max="365" inputmode="numeric" suffix="kali"
                                   :value="old('estimated_harvest_count', $commodity->estimated_harvest_count)"
-                                  hint="Dalam satu siklus tanam, mis. cabai ± 12. Terisi otomatis di data tanam baru." />
+                                  hint="Dalam satu siklus tanam (pohon buah: satu musim berbuah), mis. cabai ± 12. Terisi otomatis di data tanam baru." />
                 </div>
                 <div x-show="multi" @if (! old('multi_harvest', $commodity->multi_harvest)) x-cloak @endif>
                     <x-form.input name="harvest_period_days" label="Lama masa panen" type="number" min="1" max="3650" inputmode="numeric" suffix="hari"
                                   :value="old('harvest_period_days', $commodity->harvest_period_days)"
-                                  hint="Dari panen pertama sampai panen terakhir, mis. cabai ± 90 hari. Dipakai menghitung perkiraan akhir panen." />
+                                  hint="Dari panen pertama sampai panen terakhir, mis. cabai ± 90 hari, mangga ± 60 hari semusim. Dipakai menghitung perkiraan akhir panen." />
                 </div>
             </div>
             <x-form.photo name="image" label="Gambar komoditas" :current="$commodity->image_url" removable class="sm:col-span-2" hint="Tampil di dashboard publik saat komoditas dipilih. JPG/PNG/WebP, maks. 4 MB." />

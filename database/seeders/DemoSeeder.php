@@ -69,7 +69,10 @@ class DemoSeeder extends Seeder
     private const MULTI_HARVEST = ['CABAI RAWIT', 'TOMAT', 'TERONG', 'JERUK', 'JAMBU KRISTAL', 'PEPAYA', 'AYAM PETELUR'];
 
     /** Nama => [perkiraan berapa kali panen, lama masa panen (hari)]; komoditas berkali-kali lainnya [6, null]. */
-    private const HARVEST_DEFAULTS = ['CABAI RAWIT' => [12, 90], 'TOMAT' => [10, 45], 'TERONG' => [12, 60]];
+    private const HARVEST_DEFAULTS = [
+        'CABAI RAWIT' => [12, 90], 'TOMAT' => [10, 45], 'TERONG' => [12, 60],
+        'JERUK' => [6, 90], 'JAMBU KRISTAL' => [6, 45], 'PEPAYA' => [96, 730],
+    ];
 
     /** Sektor yang mencatat gagal panen (sama dengan SectorType::tracksCropFailure()). */
     private const CROP_FAILURE_SECTORS = ['SAYUR', 'BUAH', 'TANAMAN_OBAT', 'IKAN', 'TERNAK', 'BIBIT'];

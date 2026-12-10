@@ -113,6 +113,39 @@ kecipir 10× / 60, labu siam 12× / 120. Buah tidak diisi karena sangat beragam.
 belum selesai ikut mendapat perkiraan berapa kali panen dan akhir panen yang masih kosong; begitu juga saat angka di
 menu Komoditas diubah.
 
+Migration `2026_12_13_000100_add_fruit_harvest_defaults` mengisi angka bawaan buah (sektor Buah yang ditandai dipanen
+berkali-kali, hanya yang masih kosong; nama spesifik seperti JAMBU AIR atau JERUK LEMON didahulukan dari JAMBU/JERUK).
+Satu siklus buah: buah semusim = satu masa tanam; pepaya & stroberi = masa produktif (dipetik ± seminggu sekali);
+pohon buah = satu musim berbuah (musim berikutnya dicatat sebagai data tanam baru); pisang & nanas = buah induk lalu
+anakan/ratoon.
+
+| Buah | Kali panen | Masa panen (hari) |
+|---|---|---|
+| Melon, semangka, blewah | 3 | 14 |
+| Stroberi | 52 | 365 |
+| Pepaya | 96 | 730 |
+| Buah naga | 12 | 180 |
+| Markisa | 12 | 90 |
+| Jambu kristal, jambu biji, jambu lainnya | 6 | 45 |
+| Jambu air | 4 | 30 |
+| Jeruk, lemon, jeruk nipis/limau | 6 | 90 |
+| Mangga | 5 | 60 |
+| Alpukat | 5 | 90 |
+| Rambutan | 4 | 45 |
+| Durian | 6 | 60 |
+| Manggis | 5 | 60 |
+| Kelengkeng | 3 | 30 |
+| Sawo, salak | 6 | 90 |
+| Belimbing | 4 | 30 |
+| Sirsak | 8 | 120 |
+| Anggur (per pangkas) | 3 | 14 |
+| Terong belanda | 8 | 90 |
+| Pisang (induk + 2 anakan) | 3 | 365 |
+| Nanas (buah utama + ratoon) | 2 | 450 |
+| Tin | 12 | 90 |
+| Delima | 4 | 45 |
+| Apel | 3 | 21 |
+
 Keterangan gagal panen tersimpan di `harvests.notes` (wajib bila penyebabnya "lainnya"), bersama `loss_cause` dan
 `lost_quantity`.
 

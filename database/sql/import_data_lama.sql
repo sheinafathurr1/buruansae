@@ -487,6 +487,63 @@ SET c.estimated_harvest_count = COALESCE(c.estimated_harvest_count, d.harvests),
     c.harvest_period_days = COALESCE(c.harvest_period_days, d.days)
 WHERE s.code = 'SAYUR' AND c.multi_harvest = 1;
 
+-- Angka bawaan buah (migrasi 2026_12_13_000100_add_fruit_harvest_defaults). Pohon buah:
+-- satu siklus = satu musim berbuah. Nama spesifik (JAMBU AIR, JERUK LEMON) diisi dulu,
+-- lalu nama umum (JAMBU, JERUK) hanya mengisi yang masih kosong.
+UPDATE `commodities` c
+JOIN `sectors` s ON s.id = c.sector_id
+JOIN (
+            SELECT 'JAMBU KRISTAL' AS name, 6 AS harvests, 45 AS days
+  UNION ALL SELECT 'JAMBU BIJI', 6, 45
+  UNION ALL SELECT 'JAMBU AIR', 4, 30
+  UNION ALL SELECT 'JERUK LEMON', 6, 90
+  UNION ALL SELECT 'JERUK NIPIS', 6, 90
+  UNION ALL SELECT 'JERUK LIMAU', 6, 90
+) d ON c.name = d.name OR c.name LIKE CONCAT(d.name, ' %')
+SET c.estimated_harvest_count = COALESCE(c.estimated_harvest_count, d.harvests),
+    c.harvest_period_days = COALESCE(c.harvest_period_days, d.days)
+WHERE s.code = 'BUAH' AND c.multi_harvest = 1;
+
+UPDATE `commodities` c
+JOIN `sectors` s ON s.id = c.sector_id
+JOIN (
+            SELECT 'JAMBU' AS name, 6 AS harvests, 45 AS days
+  UNION ALL SELECT 'LEMON', 6, 90
+  UNION ALL SELECT 'JERUK', 6, 90
+  UNION ALL SELECT 'MELON', 3, 14
+  UNION ALL SELECT 'SEMANGKA', 3, 14
+  UNION ALL SELECT 'BLEWAH', 3, 14
+  UNION ALL SELECT 'STROBERI', 52, 365
+  UNION ALL SELECT 'STRAWBERRY', 52, 365
+  UNION ALL SELECT 'STRAWBERI', 52, 365
+  UNION ALL SELECT 'PEPAYA', 96, 730
+  UNION ALL SELECT 'BUAH NAGA', 12, 180
+  UNION ALL SELECT 'MARKISA', 12, 90
+  UNION ALL SELECT 'ANGGUR', 3, 14
+  UNION ALL SELECT 'MANGGA', 5, 60
+  UNION ALL SELECT 'ALPUKAT', 5, 90
+  UNION ALL SELECT 'RAMBUTAN', 4, 45
+  UNION ALL SELECT 'DURIAN', 6, 60
+  UNION ALL SELECT 'MANGGIS', 5, 60
+  UNION ALL SELECT 'KELENGKENG', 3, 30
+  UNION ALL SELECT 'LENGKENG', 3, 30
+  UNION ALL SELECT 'SAWO', 6, 90
+  UNION ALL SELECT 'SALAK', 6, 90
+  UNION ALL SELECT 'BELIMBING', 4, 30
+  UNION ALL SELECT 'SIRSAK', 8, 120
+  UNION ALL SELECT 'TERONG BELANDA', 8, 90
+  UNION ALL SELECT 'TERUNG BELANDA', 8, 90
+  UNION ALL SELECT 'PISANG', 3, 365
+  UNION ALL SELECT 'NANAS', 2, 450
+  UNION ALL SELECT 'NENAS', 2, 450
+  UNION ALL SELECT 'TIN', 12, 90
+  UNION ALL SELECT 'DELIMA', 4, 45
+  UNION ALL SELECT 'APEL', 3, 21
+) d ON c.name = d.name OR c.name LIKE CONCAT(d.name, ' %')
+SET c.estimated_harvest_count = COALESCE(c.estimated_harvest_count, d.harvests),
+    c.harvest_period_days = COALESCE(c.harvest_period_days, d.days)
+WHERE s.code = 'BUAH' AND c.multi_harvest = 1;
+
 UPDATE `productions` p
 JOIN `commodities` c ON c.id = p.commodity_id
 SET p.estimated_harvest_count = COALESCE(p.estimated_harvest_count, c.estimated_harvest_count),
