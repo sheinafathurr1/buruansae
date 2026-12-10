@@ -67,8 +67,10 @@ class ProductionTest extends TestCase
         }
         $this->get("/admin/produksi/vegetable/{$production->id}/ubah")->assertOk();
         $this->get("/admin/produksi/vegetable/{$production->id}/panen")->assertOk()->assertSee('Catatan panen')->assertSee('Ke-1');
-        $this->get("/admin/produksi/vegetable/{$production->id}/panen/catat")->assertOk()->assertSee('Konsumsi Pribadi')->assertSee('Gagal total');
         $this->get("/admin/produksi/vegetable/{$production->id}/panen/{$production->harvests()->value('id')}/ubah")->assertOk();
+
+        $pending = Production::factory()->for($this->group)->for($this->kangkung)->pending('2026-06-20')->create();
+        $this->get("/admin/produksi/vegetable/{$pending->id}/panen/catat")->assertOk()->assertSee('Konsumsi Pribadi')->assertSee('Gagal total');
     }
 
     public function test_planting_data_is_created_with_an_estimated_harvest_date(): void
@@ -176,7 +178,9 @@ class ProductionTest extends TestCase
         $url = "/admin/produksi/vegetable/{$production->id}/panen";
 
         $this->post($url, ['harvest_date' => '2026-05-01', 'distributions' => ['KP' => ['quantity' => '']]])
-            ->assertSessionHasErrors(['harvest_date', 'photo', 'distributions', 'harvest_completed']);
+            ->assertSessionHasErrors(['harvest_date', 'photo', 'distributions'])
+            // Kangkung sekali panen: panen ini otomatis menutup siklus, tidak perlu memilih.
+            ->assertSessionDoesntHaveErrors('harvest_completed');
 
         $this->post($url, [
             'harvest_date' => '2026-06-16', 'photo' => UploadedFile::fake()->image('a.jpg'),

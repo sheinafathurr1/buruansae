@@ -58,7 +58,8 @@ class HarvestRequest extends FormRequest
             $this->merge(['outcome' => HarvestOutcome::Normal->value]);
         }
 
-        if (! $sector->allowsMultipleHarvests()) {
+        // Sekali panen (atau sektor yang tidak dipanen berulang): panen ini menutup siklusnya.
+        if (! $this->production()->harvestsRepeatedly($sector)) {
             $this->merge(['harvest_completed' => '1']);
         }
     }

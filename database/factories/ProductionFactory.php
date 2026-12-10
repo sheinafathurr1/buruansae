@@ -33,6 +33,8 @@ class ProductionFactory extends Factory
             'last_harvest_date' => $harvest,
             'harvest_completed' => true,
             'harvest_outcome' => 'normal',
+            // Mengikuti tanda "Dipanen berkali-kali" komoditasnya, seperti form data tanam.
+            'multi_harvest' => fn (array $attributes) => (bool) Commodity::query()->whereKey($attributes['commodity_id'])->value('multi_harvest'),
             'selling_price' => fake()->numberBetween(5, 30) * 1000,
         ];
     }

@@ -52,7 +52,14 @@ class ProductionRecorder
     public function update(SectorType $sector, Production $production, array $data): Production
     {
         return DB::transaction(function () use ($sector, $production, $data) {
-            $production->update($this->productionAttributes($sector, $data));
+            $production->fill($this->productionAttributes($sector, $data, $production));
+
+            // Diubah menjadi sekali panen padahal sudah dipanen: siklusnya selesai.
+            if (! $production->harvestsRepeatedly($sector) && $production->harvest_count > 0) {
+                $production->harvest_completed = true;
+            }
+
+            $production->save();
             $this->syncSectorDetails($sector, $production, $data);
             ActivityLog::record(ActivityAction::PlantingUpdated, $sector, $production, $this->plantingDetail($sector, $production));
 
@@ -243,7 +250,7 @@ class ProductionRecorder
             : null;
     }
 
-    private function productionAttributes(SectorType $sector, array $data): array
+    private function productionAttributes(SectorType $sector, array $data, ?Production $production = null): array
     {
         $attributes = [
             'farmer_group_id' => $data['farmer_group_id'],
@@ -252,6 +259,12 @@ class ProductionRecorder
             'start_date' => $data['start_date'],
             'initial_quantity' => $sector->initialQuantityLabel() ? $data['initial_quantity'] : null,
             'notes' => $data['notes'] ?? null,
+            'multi_harvest' => match (true) {
+                ! $sector->allowsMultipleHarvests() => false,
+                isset($data['multi_harvest']) => (bool) $data['multi_harvest'],
+                $production !== null => $production->multi_harvest,
+                default => (bool) Commodity::query()->whereKey($data['commodity_id'])->value('multi_harvest'),
+            },
         ];
 
         if ($sector->tracksHarvestEstimate()) {

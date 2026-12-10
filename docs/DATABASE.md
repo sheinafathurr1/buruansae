@@ -87,6 +87,7 @@ dicatat, diubah, atau dihapus:
 | `harvest_count` | Berapa kali dipanen |
 | `harvest_quantity`, `harvest_head_count`, `selling_price` | Total semua panen |
 | `harvest_completed` | `1` = selesai (tidak dipanen lagi), `0` = belum panen atau masih akan dipanen lagi |
+| `multi_harvest` | Jenis panen yang dipilih di form data tanam: `0` = sekali panen (panen pertama langsung menutup siklus), `1` = beberapa kali panen. Pilihan awalnya mengikuti `commodities.multi_harvest`; olahan hasil selalu `0` |
 | `harvest_outcome` | `normal`, `partial_loss` (ada panen yang gagal), atau `total_loss` (semua panennya gagal total) |
 | `image` | Foto panen terbaru |
 
@@ -94,6 +95,13 @@ Migration `2026_12_09_000100_add_multiple_harvests_and_crop_failure` memindahkan
 ke-1 (`outcome` normal, ditandai selesai) dan mengisi `distributions.harvest_id`. Semua komoditas buah dan sayuran
 seperti cabai, tomat, terong, kacang panjang, buncis, mentimun ditandai `multi_harvest` (bisa diubah di menu
 Komoditas).
+
+Migration `2026_12_10_000100_add_multi_harvest_to_productions` mengisi `productions.multi_harvest` dari komoditasnya;
+data tanam yang sudah dipanen lebih dari sekali atau sedang "masih dipanen" selalu menjadi beberapa kali panen.
+Mengubah data tanam yang sudah dipanen menjadi sekali panen otomatis menandainya selesai.
+
+Keterangan gagal panen tersimpan di `harvests.notes` (wajib bila penyebabnya "lainnya"), bersama `loss_cause` dan
+`lost_quantity`.
 
 ## Nama lama → nama baru
 
@@ -131,7 +139,7 @@ Didefinisikan di `app/Services/SectorDashboard.php` (sama dengan logika aplikasi
 |---|---|---|
 | Sudah panen | tiap baris `harvests` (cabai yang dipanen Januari & Februari terbagi ke dua bulan itu) | `harvests.harvest_date` |
 | Belum panen | `harvest_date` kosong | `estimated_harvest_date` |
-| Terlambat panen | belum panen & `estimated_harvest_date` < hari ini | – |
+| Terlambat panen | belum panen & `estimated_harvest_date` dalam 7 hari terakhir (7 hari lalu s.d. kemarin). Dashboard pengelola (tab Terlambat) tetap menampilkan semua yang lewat perkiraan | – |
 | Akan panen 7 hari ke depan | belum panen & `estimated_harvest_date` hari ini s.d. +7 hari | – |
 
 Sektor ditentukan dari `productions.commodity_id → commodities.sector_id`.

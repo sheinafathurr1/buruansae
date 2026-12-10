@@ -178,7 +178,7 @@
                     <dl class="contents">
                         @foreach ([
                             ['Belum '.$termLower, $summary['pending'], 'perkiraan dari '.format_number($summary['pending']['cycles'], 0).' siklus'.($sector->initialQuantityUnit() && $summary['pending']['initial'] > 0 ? ' ('.format_quantity($summary['pending']['initial'], $sector->initialQuantityUnit(), 0).')' : ''), false],
-                            ['Terlambat panen', $summary['late'], format_number($summary['late']['cycles'], 0).' siklus melewati perkiraan tanggal panen', $summary['late']['cycles'] > 0],
+                            ['Terlambat panen', $summary['late'], format_number($summary['late']['cycles'], 0).' siklus lewat perkiraan dalam '.SectorDashboard::LATE_DAYS.' hari terakhir', $summary['late']['cycles'] > 0],
                             ['Panen '.SectorDashboard::UPCOMING_DAYS.' hari ke depan', $summary['upcoming'], format_number($summary['upcoming']['cycles'], 0).' siklus, s.d. '.format_date(today()->addDays(SectorDashboard::UPCOMING_DAYS)), false],
                         ] as [$label, $figure, $note, $alert])
                             <div class="flex flex-col border-t border-rule pt-4 lg:border-t-0 lg:px-6 lg:pt-0 lg:last:pr-0">
@@ -227,12 +227,12 @@
             <div class="grid gap-6 lg:grid-cols-2">
                 @include('sectors.partials.area-list', [
                     'rows' => $lateByArea,
-                    'title' => 'Terlambat panen',
-                    'subtitle' => 'Belum dipanen padahal perkiraan tanggal panen sudah lewat.',
+                    'title' => 'Terlambat panen '.SectorDashboard::LATE_DAYS.' hari terakhir',
+                    'subtitle' => 'Belum dipanen padahal perkiraan panennya jatuh antara '.format_date(today()->subDays(SectorDashboard::LATE_DAYS)).' dan '.format_date(today()->subDay()).'.',
                     'icon' => 'exclamation-triangle',
                     'tone' => 'critical',
                     'dateLabel' => 'Perkiraan tertua',
-                    'emptyTitle' => 'Tidak ada yang terlambat panen',
+                    'emptyTitle' => 'Tidak ada yang terlambat panen dalam '.SectorDashboard::LATE_DAYS.' hari terakhir',
                 ])
                 @include('sectors.partials.area-list', [
                     'rows' => $upcomingByArea,
@@ -241,7 +241,7 @@
                     'icon' => 'calendar-days',
                     'tone' => 'neutral',
                     'dateLabel' => 'Perkiraan terdekat',
-                    'emptyTitle' => 'Tidak ada panen dalam 7 hari ke depan',
+                    'emptyTitle' => 'Tidak ada panen dalam '.SectorDashboard::UPCOMING_DAYS.' hari ke depan',
                 ])
             </div>
 

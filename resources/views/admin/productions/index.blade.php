@@ -190,6 +190,11 @@
                                             <a href="{{ route('admin.productions.harvest.index', [$sector, $production]) }}" class="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
                                                 <x-heroicon-o-list-bullet class="size-4" aria-hidden="true" /> Riwayat<span class="sr-only"> {{ $term }}</span>
                                             </a>
+                                        @elseif ($state === 'late' && $sector->tracksCropFailure())
+                                            {{-- Lewat perkiraan tanpa hasil: sering kali gagal panen, catat langsung dengan keterangannya. --}}
+                                            <a href="{{ route('admin.productions.harvest.create', [$sector, $production, 'outcome' => \App\Enums\HarvestOutcome::TotalLoss->value]) }}" class="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50">
+                                                <x-heroicon-o-exclamation-triangle class="size-4" aria-hidden="true" /> Gagal {{ $term }}
+                                            </a>
                                         @endif
                                     @endif
                                     <a href="{{ route('admin.productions.edit', [$sector, $production]) }}" class="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100">

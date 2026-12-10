@@ -20,7 +20,10 @@ use Illuminate\Support\Facades\DB;
  *                   tanggal panen masing-masing, jadi cabai yang dipanen
  *                   Januari & Februari terbagi ke dua bulan itu.
  * - Belum panen   : harvest_date kosong; rentang tanggal memakai estimated_harvest_date.
- * - Terlambat     : belum panen dan estimated_harvest_date sudah lewat (tanpa filter tanggal).
+ * - Terlambat     : belum panen dan estimated_harvest_date jatuh dalam 7 hari
+ *                   terakhir (kemarin s.d. 7 hari lalu), tanpa filter tanggal.
+ *                   Yang lebih lama tidak ditampilkan di portal; daftar lengkapnya
+ *                   ada di dashboard pengelola (tab Terlambat).
  * - 7 hari ke depan: belum panen dan estimated_harvest_date antara hari ini s.d. +7 hari.
  *
  * Rincian per wilayah dikelompokkan per kecamatan, atau per kelurahan bila
@@ -29,6 +32,9 @@ use Illuminate\Support\Facades\DB;
 class SectorDashboard
 {
     public const UPCOMING_DAYS = 7;
+
+    /** Terlambat panen di portal hanya yang perkiraannya lewat dalam sekian hari terakhir. */
+    public const LATE_DAYS = 7;
 
     private readonly Carbon $today;
 
@@ -210,7 +216,14 @@ class SectorDashboard
     {
         return $query
             ->whereNull('p.harvest_date')
+            ->where('p.estimated_harvest_date', '>=', $this->lateSince()->toDateString())
             ->where('p.estimated_harvest_date', '<', $this->today->toDateString());
+    }
+
+    /** Tanggal perkiraan panen paling lama yang masih dihitung terlambat. */
+    public function lateSince(): Carbon
+    {
+        return $this->today->copy()->subDays(self::LATE_DAYS);
     }
 
     public function upcoming(Builder $query): Builder

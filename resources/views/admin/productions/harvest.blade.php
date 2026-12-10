@@ -4,7 +4,7 @@
 @php
     $term = strtolower($sector->harvestTerm());
     $editing = $harvest->exists;
-    $multiple = $sector->allowsMultipleHarvests();
+    $multiple = $production->harvestsRepeatedly($sector);
     $ordinal = $multiple && ($number > 1 || $production->harvest_count > 0) ? ' ke-'.$number : '';
     $title = ($editing ? 'Ubah data ' : 'Catat data ').$term.$ordinal.' '.strtolower($sector->label());
     $decimal = fn ($value) => $value !== null && $value !== '' ? (float) $value : null;
@@ -27,12 +27,12 @@
         DistributionGroup::Sold->value => 'Hasil yang dijual.',
     ];
 
-    $outcome = old('outcome', $harvest->outcome?->value ?? HarvestOutcome::Normal->value);
-    // Panen pertama: ikut tanda komoditas (cabai, tomat, buah → masih dipanen lagi). Berikutnya: status sekarang.
-    $completed = old('harvest_completed', match (true) {
-        $production->harvest_count > 0 => $production->harvest_completed ? '1' : '0',
-        default => $production->commodity->multi_harvest ? '0' : '1',
-    });
+    // ?outcome=total_loss dari tombol "Catat gagal panen" di daftar data tanam.
+    $outcome = old('outcome', $editing
+        ? ($harvest->outcome?->value ?? HarvestOutcome::Normal->value)
+        : (HarvestOutcome::tryFrom((string) request()->query('outcome'))?->value ?? HarvestOutcome::Normal->value));
+    // Beberapa kali panen: panen pertama → masih dipanen lagi; berikutnya → status sekarang.
+    $completed = old('harvest_completed', $production->harvest_count > 0 && $production->harvest_completed ? '1' : '0');
     $photoRequired = $production->image === null && $harvest->image === null;
     $cancelUrl = $production->harvest_count > 0
         ? route('admin.productions.harvest.index', [$sector, $production])
@@ -112,8 +112,9 @@
                         </x-form.select>
                         <x-form.input name="lost_quantity" label="Perkiraan hasil yang rusak/hilang" type="number" min="0" step="any" inputmode="decimal" :suffix="$unit"
                                       :value="old('lost_quantity', $decimal($harvest->lost_quantity))" hint="Opsional. Kira-kira berapa yang tidak bisa dimanfaatkan." />
-                        <x-form.textarea name="notes" label="Keterangan" class="sm:col-span-2" maxlength="500" rows="2"
-                                         :value="old('notes', $harvest->notes)" hint="Mis. diserang ulat sejak minggu ke-3, terendam banjir 2 hari. Wajib bila penyebabnya Lainnya." />
+                        <x-form.textarea name="notes" :label="'Keterangan gagal '.$term" class="sm:col-span-2" maxlength="500" rows="3"
+                                         :value="old('notes', $harvest->notes)"
+                                         hint="Ceritakan apa yang terjadi, mis. diserang ulat sejak minggu ke-3, terendam banjir 2 hari, tanaman mati semua. Wajib bila penyebabnya Lainnya." />
                     </div>
                     <p x-show="totalLoss" x-cloak class="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-800 ring-1 ring-red-200">
                         Gagal total: hasil dicatat 0 {{ $unit }} dan penyaluran tidak perlu diisi.

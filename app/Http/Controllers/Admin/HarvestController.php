@@ -46,10 +46,14 @@ class HarvestController extends Controller
         ]);
     }
 
-    public function create(SectorType $sector, Production $production): View
+    public function create(SectorType $sector, Production $production): View|RedirectResponse
     {
         ProductionController::ensureBelongsToSector($sector, $production);
         Gate::authorize('update', $production);
+
+        if (! $production->acceptsNewHarvest($sector)) {
+            return $this->singleHarvestRedirect($sector, $production);
+        }
 
         return $this->form($sector, $production, new Harvest);
     }
@@ -57,6 +61,10 @@ class HarvestController extends Controller
     public function store(HarvestRequest $request, SectorType $sector, Production $production): RedirectResponse
     {
         ProductionController::ensureBelongsToSector($sector, $production);
+
+        if (! $production->acceptsNewHarvest($sector)) {
+            return $this->singleHarvestRedirect($sector, $production);
+        }
 
         $this->recorder->recordHarvest($sector, $production, $request->validated(), $request->file('photo'));
 
@@ -97,7 +105,7 @@ class HarvestController extends Controller
     {
         ProductionController::ensureBelongsToSector($sector, $production);
         Gate::authorize('update', $production);
-        abort_unless($sector->allowsMultipleHarvests() && $production->harvest_count > 0, 404);
+        abort_unless($production->harvestsRepeatedly($sector) && $production->harvest_count > 0, 404);
 
         $completed = $request->boolean('completed');
         $this->recorder->setHarvestCompleted($sector, $production, $completed);
@@ -151,6 +159,19 @@ class HarvestController extends Controller
             ->route('admin.productions.index', ['sector' => $sector, 'status' => 'harvested'])
             ->with('success', "Data {$term} berhasil disimpan.")
             ->with('highlight', $production->id);
+    }
+
+    /** Sekali panen dan panennya sudah dicatat: arahkan ke daftar panennya. */
+    private function singleHarvestRedirect(SectorType $sector, Production $production): RedirectResponse
+    {
+        $term = strtolower($sector->harvestTerm());
+        $message = $sector->allowsMultipleHarvests()
+            ? "Data tanam ini sekali {$term} dan {$term}nya sudah dicatat. Bila tanaman ini dipanen lagi, ubah jenis {$term} di data tanam menjadi \"Beberapa kali {$term}\"."
+            : "Data {$term} untuk data ini sudah dicatat; ubah catatan yang ada bila perlu.";
+
+        return redirect()
+            ->route('admin.productions.harvest.index', [$sector, $production])
+            ->with('warning', $message);
     }
 
     private function loadPlanting(Production $production): Production

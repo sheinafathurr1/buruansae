@@ -128,6 +128,25 @@ enum SectorType: string
         return $this !== self::ProcessedProduct;
     }
 
+    /**
+     * Contoh untuk pilihan jenis panen di form data tanam.
+     *
+     * @return array{once: string, repeated: string}
+     */
+    public function harvestFrequencyExamples(): array
+    {
+        return match ($this) {
+            self::Vegetable => ['once' => 'mis. bayam, kangkung, sawi, selada', 'repeated' => 'mis. cabai, tomat, terong, kacang panjang'],
+            self::Fruit => ['once' => 'mis. melon, semangka', 'repeated' => 'mis. pohon jambu, jeruk, mangga, pepaya'],
+            self::MedicinalPlant => ['once' => 'mis. jahe, kunyit, kencur (dipanen rimpangnya)', 'repeated' => 'mis. sereh, kemangi, daun mint, lidah buaya'],
+            self::Fish => ['once' => 'dipanen semua sekaligus', 'repeated' => 'dipanen bertahap, sebagian-sebagian'],
+            self::Livestock => ['once' => 'mis. ayam pedaging dijual sekaligus', 'repeated' => 'mis. telur, susu, atau dijual bertahap'],
+            self::WasteProcessing => ['once' => 'satu kali hasil olahan', 'repeated' => 'mis. maggot atau kompos dipanen bertahap'],
+            self::Nursery => ['once' => 'bibit dibagikan sekaligus', 'repeated' => 'bibit dibagikan bertahap'],
+            self::ProcessedProduct => ['once' => '', 'repeated' => ''],
+        };
+    }
+
     /** Sektor yang bisa mencatat gagal panen (hasil berkurang atau tidak bisa dimanfaatkan). */
     public function tracksCropFailure(): bool
     {

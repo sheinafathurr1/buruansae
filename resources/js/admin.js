@@ -13,12 +13,15 @@ const pad = (n) => String(n).padStart(2, '0');
 const toIsoDate = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 
 /** Form data tanam: info kelompok & perkiraan tanggal panen otomatis. */
-function productionForm(state, groups, growingDays) {
+function productionForm(state, groups, growingDays, multiHarvestDefaults = {}) {
     return {
         ...state,
         groups,
         growingDaysMap: growingDays,
+        multiHarvestDefaults,
         autoDate: !state.estimatedDate,
+        /** Jenis panen yang sudah dipilih sendiri tidak ditimpa saat komoditas diganti. */
+        multiTouched: state.multiHarvest !== '',
 
         get group() {
             return this.groups[this.groupId] ?? null;
@@ -44,6 +47,15 @@ function productionForm(state, groups, growingDays) {
                 if (this.autoDate && value) this.estimatedDate = value;
             });
             if (this.autoDate && this.computedDate) this.estimatedDate = this.computedDate;
+
+            // Jenis panen mengikuti tanda "Dipanen berkali-kali" komoditas sampai dipilih sendiri.
+            const followCommodity = () => {
+                if (!this.multiTouched && this.commodityId in this.multiHarvestDefaults) {
+                    this.multiHarvest = this.multiHarvestDefaults[this.commodityId] ? '1' : '0';
+                }
+            };
+            this.$watch('commodityId', followCommodity);
+            followCommodity();
         },
     };
 }

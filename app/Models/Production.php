@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\HarvestOutcome;
 use App\Enums\PlantingCategory;
+use App\Enums\SectorType;
 use App\Support\ImageStore;
 use App\Support\PublicDataCache;
 use Database\Factories\ProductionFactory;
@@ -23,6 +24,10 @@ use Illuminate\Support\Facades\Auth;
  * Tiap kali panen tersimpan di harvests. Kolom harvest_* di sini adalah
  * ringkasannya (panen pertama, total hasil, foto terbaru, dst.) yang diperbarui
  * oleh ProductionRecorder::refreshSummary().
+ *
+ * multi_harvest: jenis panen yang dipilih saat data tanam dicatat. Sekali panen
+ * berarti panen pertama langsung menutup siklus; beberapa kali panen (cabai,
+ * tomat, pohon buah) terus bisa dicatat panennya sampai ditandai selesai.
  */
 class Production extends Model
 {
@@ -36,7 +41,7 @@ class Production extends Model
         'farmer_group_id', 'commodity_id', 'planting_category', 'start_date', 'initial_quantity',
         'estimated_harvest_date', 'estimated_harvest_quantity', 'harvest_date', 'harvest_quantity',
         'harvest_head_count', 'harvest_count', 'last_harvest_date', 'harvest_completed', 'harvest_outcome',
-        'selling_price', 'notes', 'image',
+        'multi_harvest', 'selling_price', 'notes', 'image',
     ];
 
     protected function casts(): array
@@ -54,6 +59,7 @@ class Production extends Model
             'last_harvest_date' => 'date',
             'harvest_completed' => 'boolean',
             'harvest_outcome' => HarvestOutcome::class,
+            'multi_harvest' => 'boolean',
             'selling_price' => 'integer',
         ];
     }
@@ -154,6 +160,18 @@ class Production extends Model
         $today ??= Carbon::today();
 
         return $this->estimated_harvest_date?->lt($today) ? 'late' : 'pending';
+    }
+
+    /** Bisa dipanen beberapa kali: jenis panennya "beberapa kali" dan sektornya mengizinkan. */
+    public function harvestsRepeatedly(SectorType $sector): bool
+    {
+        return $sector->allowsMultipleHarvests() && $this->multi_harvest;
+    }
+
+    /** Masih boleh mencatat panen baru (panen pertama, atau panen berikutnya untuk tanaman yang dipanen beberapa kali). */
+    public function acceptsNewHarvest(SectorType $sector): bool
+    {
+        return (int) $this->harvest_count === 0 || $this->harvestsRepeatedly($sector);
     }
 
     /** URL foto hasil panen, atau null bila belum ada foto atau filenya tidak ada. */

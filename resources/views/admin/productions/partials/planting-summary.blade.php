@@ -21,6 +21,12 @@
                 @endif
             </div>
         @endif
+        @if ($sector->allowsMultipleHarvests())
+            <div>
+                <dt class="text-xs text-slate-500">Jenis {{ strtolower($sector->harvestTerm()) }}</dt>
+                <dd class="font-semibold text-slate-900">{{ $production->multi_harvest ? 'Beberapa kali' : 'Sekali' }} {{ strtolower($sector->harvestTerm()) }}</dd>
+            </div>
+        @endif
         @if ($production->harvest_count > 0)
             <div>
                 <dt class="text-xs text-slate-500">Hasil sejauh ini</dt>

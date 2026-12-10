@@ -305,4 +305,107 @@ class HarvestTest extends TestCase
         $this->post('/admin/komoditas', ['sector_id' => $sector, 'name' => 'Kangkung', 'growing_days' => 25])->assertSessionHasNoErrors();
         $this->assertFalse(Commodity::where('name', 'KANGKUNG')->sole()->multi_harvest);
     }
+
+    private function plantingData(Commodity $commodity, array $overrides = []): array
+    {
+        return [
+            'farmer_group_id' => $this->group->id,
+            'commodity_id' => $commodity->id,
+            'planting_category' => 'seed',
+            'start_date' => '2026-06-01',
+            'initial_quantity' => '40',
+            'estimated_harvest_quantity' => '12',
+            'estimated_harvest_date' => '2026-07-01',
+            ...$overrides,
+        ];
+    }
+
+    public function test_planting_form_records_whether_the_crop_is_harvested_once_or_repeatedly(): void
+    {
+        $kangkung = Commodity::factory()->inSector('SAYUR')->create(['name' => 'KANGKUNG', 'multi_harvest' => false]);
+
+        $this->get('/admin/produksi/vegetable/tambah')->assertOk()
+            ->assertSee('Jenis panen')->assertSee('Sekali panen')->assertSee('Beberapa kali panen');
+
+        // Tanpa pilihan: mengikuti komoditas. Dengan pilihan: pilihan itu.
+        $this->post('/admin/produksi/vegetable', $this->plantingData($this->cabai))->assertSessionHasNoErrors();
+        $this->post('/admin/produksi/vegetable', $this->plantingData($kangkung))->assertSessionHasNoErrors();
+        $this->post('/admin/produksi/vegetable', $this->plantingData($kangkung, ['multi_harvest' => '1']))->assertSessionHasNoErrors();
+        $this->post('/admin/produksi/vegetable', $this->plantingData($this->cabai, ['multi_harvest' => '0']))->assertSessionHasNoErrors();
+        $this->post('/admin/produksi/vegetable', $this->plantingData($kangkung, ['multi_harvest' => 'ya']))->assertSessionHasErrors('multi_harvest');
+
+        $this->assertSame([true, false, true, false], Production::query()->whereKeyNot($this->planting->id)
+            ->orderBy('id')->pluck('multi_harvest')->all());
+
+        // Olahan hasil selalu sekali produksi.
+        $olahan = Commodity::factory()->inSector('OLAHAN_HASIL')->create(['multi_harvest' => true]);
+        $this->get('/admin/produksi/processed-products/tambah')->assertOk()->assertDontSee('Jenis produksi');
+        $this->post('/admin/produksi/processed-products', [
+            'farmer_group_id' => $this->group->id, 'commodity_id' => $olahan->id, 'start_date' => '2026-06-01',
+            'base_ingredient' => 'Singkong', 'brand' => 'Renyah', 'multi_harvest' => '1',
+        ])->assertSessionHasNoErrors();
+        $this->assertFalse(Production::query()->where('commodity_id', $olahan->id)->sole()->multi_harvest);
+    }
+
+    public function test_a_single_harvest_planting_closes_after_its_harvest(): void
+    {
+        $this->planting->update(['multi_harvest' => false]);
+
+        $this->post($this->url(), $this->harvestData(['harvest_completed' => '0']))->assertSessionHasNoErrors()
+            ->assertRedirect('/admin/produksi/vegetable?status=harvested');
+        $this->planting->refresh();
+        $this->assertTrue($this->planting->harvest_completed, 'Sekali panen: panen pertama menutup siklus.');
+        $this->assertSame('harvested', $this->planting->status());
+
+        $this->get($this->url())->assertOk()->assertSee('Sekali panen')
+            ->assertDontSee('Tambah panen lagi')->assertDontSee('Buka lagi');
+        $this->get($this->url('/catat'))->assertRedirect($this->url())->assertSessionHas('warning');
+        $this->post($this->url(), $this->harvestData(['harvest_date' => '2026-06-01']))->assertRedirect($this->url());
+        $this->put($this->url('/selesai'), ['completed' => '0'])->assertNotFound();
+        $this->assertSame(1, $this->planting->harvests()->count());
+    }
+
+    public function test_changing_the_harvest_type_of_a_planting(): void
+    {
+        $this->post($this->url(), $this->harvestData())->assertSessionHasNoErrors();
+        $this->assertFalse($this->planting->refresh()->harvest_completed);
+
+        $edit = "/admin/produksi/vegetable/{$this->planting->id}";
+        $this->get("{$edit}/ubah")->assertOk()->assertSee('Data ini sudah 1× panen');
+
+        // Menjadi sekali panen: yang sudah dipanen dianggap selesai.
+        $this->put($edit, $this->plantingData($this->cabai, ['start_date' => '2026-03-01', 'estimated_harvest_date' => '2026-05-20', 'multi_harvest' => '0']))
+            ->assertSessionHasNoErrors();
+        $this->planting->refresh();
+        $this->assertFalse($this->planting->multi_harvest);
+        $this->assertTrue($this->planting->harvest_completed);
+
+        // Kembali ke beberapa kali panen: tetap selesai sampai dibuka lagi.
+        $this->put($edit, $this->plantingData($this->cabai, ['start_date' => '2026-03-01', 'estimated_harvest_date' => '2026-05-20', 'multi_harvest' => '1']))
+            ->assertSessionHasNoErrors();
+        $this->assertTrue($this->planting->refresh()->harvest_completed);
+        $this->put($this->url('/selesai'), ['completed' => '0'])->assertRedirect();
+        $this->assertFalse($this->planting->refresh()->harvest_completed);
+        $this->get($this->url('/catat'))->assertOk()->assertSee('Setelah panen ini');
+    }
+
+    public function test_late_plantings_offer_a_shortcut_to_record_a_crop_failure(): void
+    {
+        $failureUrl = $this->url('/catat?outcome=total_loss');
+
+        $this->get('/admin/produksi/vegetable?status=late')->assertOk()
+            ->assertSee(e($failureUrl), false)->assertSee('Gagal panen');
+
+        $this->get($failureUrl)->assertOk()
+            ->assertSee('harvestForm(', false)->assertSee("'total_loss')", false)
+            ->assertSee('Keterangan gagal panen');
+        $this->get($this->url('/catat?outcome=bukan'))->assertOk()->assertSee("'normal')", false);
+
+        $this->post($this->url(), $this->harvestData([
+            'outcome' => 'total_loss', 'loss_cause' => 'disease', 'notes' => 'Layu semua sejak minggu ke-5.', 'distributions' => [],
+        ]))->assertSessionHasNoErrors();
+        $harvest = $this->planting->harvests()->sole();
+        $this->assertSame('Layu semua sejak minggu ke-5.', $harvest->notes);
+        $this->get($this->url())->assertSee('Layu semua sejak minggu ke-5.');
+    }
 }

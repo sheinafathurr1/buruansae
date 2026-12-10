@@ -14,7 +14,7 @@ sehingga data yang diinput di dashboard langsung tampil di portal publik.
 | Halaman | URL | Isi |
 |---|---|---|
 | Beranda | `/` | Profil program, angka ringkas (kelompok, kelurahan, hasil panen & penerima manfaat tahun berjalan), 8 sektor, berita terbaru |
-| Dashboard sektor | `/vegetable`, `/medicalplant`, `/fruit`, `/livestock`, `/fish`, `/processed-products`, `/waste-processing`, `/nursery` | Filter komoditas, kecamatan, dan rentang tanggal; total panen; belum panen; terlambat panen; akan panen 7 hari ke depan; grafik & tabel per kecamatan → per kelurahan; rincian per kelompok (modal) termasuk penyaluran hasil |
+| Dashboard sektor | `/vegetable`, `/medicalplant`, `/fruit`, `/livestock`, `/fish`, `/processed-products`, `/waste-processing`, `/nursery` | Filter komoditas, kecamatan, dan rentang tanggal; total panen; belum panen; terlambat panen 7 hari terakhir; akan panen 7 hari ke depan; grafik & tabel per kecamatan → per kelurahan; rincian per kelompok (modal) termasuk penyaluran hasil |
 | Peta sebaran | `/map` | Peta Leaflet jumlah kelompok per kelurahan, filter kecamatan & pencarian. **Gunakan lokasi saya**: kelurahan terdekat yang punya kelompok + jarak, dihitung di browser (lokasi tidak dikirim ke server; perlu HTTPS). `/map?lokasi=saya` langsung mencari |
 | Berita | `/news`, `/news/{slug}` | Artikel kegiatan kelompok |
 | API peta | `/api/locations` | JSON kelurahan + jumlah kelompok (kunci lama `total_kelompok` tetap ada) |
@@ -36,9 +36,9 @@ Fitur sama dengan aplikasi CodeIgniter `buruansae-dashboard`, disesuaikan dengan
 | Masuk / keluar | `/admin/masuk` | Login dengan username **atau** email |
 | Ringkasan | `/admin` | Angka ringkas, kartu input per sektor (berjalan / terlambat / kali panen bulan ini), daftar siklus yang perlu dicatat panennya |
 | Data produksi | `/admin/produksi/{sektor}` | Per sektor (8 sektor, termasuk Pembibitan): daftar dengan tab Semua / Belum panen / Terlambat / Masih dipanen / Sudah panen / Gagal panen, pencarian kelompok, filter komoditas & kecamatan |
-| Tambah / ubah data tanam | `…/tambah`, `…/{id}/ubah` | Kelompok (dengan info petugas, kelurahan, kecamatan), komoditas, kategori tanam, jumlah, perkiraan panen. **Perkiraan tanggal panen dihitung otomatis** dari tanggal tanam + durasi tanam komoditas. Ikan/ternak: pakan. Olahan hasil: bahan dasar, merek, resep, PIRT, halal, uji lab. Pembibitan: asal bibit |
+| Tambah / ubah data tanam | `…/tambah`, `…/{id}/ubah` | Kelompok (dengan info petugas, kelurahan, kecamatan), komoditas, kategori tanam, jumlah, perkiraan panen. **Perkiraan tanggal panen dihitung otomatis** dari tanggal tanam + durasi tanam komoditas. **Jenis panen: sekali panen atau beberapa kali panen** dalam satu siklus (pilihan awal mengikuti komoditas). Ikan/ternak: pakan. Olahan hasil: bahan dasar, merek, resep, PIRT, halal, uji lab. Pembibitan: asal bibit |
 | Data panen / produksi | `…/{id}/panen` | Daftar tiap kali panen satu data tanam (panen ke-1, ke-2, …), total hasil dibanding perkiraan, status **masih dipanen / selesai** (bisa ditandai selesai atau dibuka lagi), ringkasan gagal panen |
-| Catat / ubah panen | `…/{id}/panen/catat`, `…/{id}/panen/{panen}/ubah` | Tanggal panen, foto (wajib untuk panen pertama), **kondisi panen: normal / gagal sebagian / gagal total** dengan penyebab (hama, penyakit, cuaca ekstrem, banjir, kekeringan, dicuri, lainnya), perkiraan hasil yang hilang & keterangan, penyaluran per kategori (jumlah, KK, orang), harga jual, dan **apakah masih akan dipanen lagi** (cabai, tomat, pohon buah). **Jumlah panen = total konsumsi pribadi + dibagikan + dijual** (sama dengan perubahan terakhir di aplikasi lama); gagal total = 0 tanpa penyaluran. Ikan/ternak: jumlah ekor. Buah: pemupukan |
+| Catat / ubah panen | `…/{id}/panen/catat`, `…/{id}/panen/{panen}/ubah` | Tanggal panen, foto (wajib untuk panen pertama), **kondisi panen: normal / gagal sebagian / gagal total** dengan penyebab (hama, penyakit, cuaca ekstrem, banjir, kekeringan, dicuri, lainnya), perkiraan hasil yang hilang & keterangan gagal panen, penyaluran per kategori (jumlah, KK, orang), harga jual, dan **apakah masih akan dipanen lagi** (hanya untuk data tanam beberapa kali panen; sekali panen langsung selesai). Data tanam yang terlambat punya tombol **Gagal panen** untuk langsung mencatat gagal total beserta keterangannya. **Jumlah panen = total konsumsi pribadi + dibagikan + dijual** (sama dengan perubahan terakhir di aplikasi lama); gagal total = 0 tanpa penyaluran. Ikan/ternak: jumlah ekor. Buah: pemupukan |
 | Kelompok | `/admin/kelompok` | Tambah/ubah/hapus kelompok: kelurahan, RW, petugas (staf) yang bertanggung jawab, ketua, kontak, lahan, status keaktifan, foto lahan & ketua |
 | Komoditas | `/admin/komoditas` | Tambah/ubah/hapus komoditas per sektor dengan durasi tanam, tanda **dipanen berkali-kali** (pilihan awal form panen), dan gambar (gambar tampil di portal publik) |
 | Aktivitas petugas | `/admin/aktivitas` | Riwayat pencatatan (catat/ubah data tanam, catat/ubah panen, hapus) per akun, dengan filter petugas, jenis, dan tanggal, plus ringkasan per petugas: tanam dicatat, panen dicatat, perubahan, dihapus |
@@ -191,14 +191,15 @@ jalankan `npm install` lalu `npm run dev` (selama mengembangkan) atau `npm run b
 php artisan test
 ```
 
-132 pengujian (unit + fitur) memakai SQLite in-memory, antara lain:
+137 pengujian (unit + fitur) memakai SQLite in-memory, antara lain:
 
 - **Portal**: perhitungan dashboard terhadap data yang totalnya dihitung manual (termasuk kelompok yang sudah dihapus
   & sektor lain yang tidak boleh ikut terhitung), validasi filter, semua halaman, API peta, header keamanan.
 - **Dashboard**: login (username/email, akun nonaktif, pembatasan percobaan), CRUD kelompok & komoditas (termasuk foto),
   input tanam per sektor, input panen (total = jumlah penyaluran, validasi tanggal/foto/harga), panen bertahap
   (panen ke-2 dst., tandai selesai/buka lagi, hapus panen menghitung ulang ringkasan), gagal panen sebagian/total,
-  statistik per tanggal tiap kali panen, hapus data, dan pengosongan cache portal setelah data berubah.
+  jenis panen sekali/beberapa kali di data tanam (sekali panen langsung selesai), statistik per tanggal tiap kali
+  panen, terlambat panen 7 hari terakhir di portal, hapus data, dan pengosongan cache portal setelah data berubah.
 - **Peran**: staf tidak bisa melihat, mengisi, mengubah, atau menghapus data kelompok lain (termasuk lewat URL/form
   yang diubah), hanya menghapus data yang ia catat, tidak bisa mengubah nama/wilayah kelompok atau membuka menu admin;
   akses mengikuti penugasan terbaru; menu Pengguna (kata sandi sementara, penugasan, admin tidak bisa mengunci diri);

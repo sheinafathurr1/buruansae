@@ -146,6 +146,7 @@ class DemoSeeder extends Seeder
                         'last_harvest_date' => null,
                         'harvest_completed' => false,
                         'harvest_outcome' => null,
+                        'multi_harvest' => (bool) $multiHarvest,
                         'selling_price' => null,
                         'notes' => null,
                         'image' => null,

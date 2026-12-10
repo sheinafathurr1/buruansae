@@ -443,6 +443,24 @@ UPDATE `productions`
 SET harvest_count = 1, last_harvest_date = harvest_date, harvest_completed = 1, harvest_outcome = 'normal'
 WHERE harvest_date IS NOT NULL;
 
+-- Komoditas yang dipanen berkali-kali (semua buah; cabai, tomat, terong, dst.),
+-- lalu jenis panen data tanam mengikuti komoditasnya. Sama dengan migrasi
+-- 2026_12_09_000100 dan 2026_12_10_000100_add_multi_harvest_to_productions.
+UPDATE `commodities` c
+JOIN `sectors` s ON s.id = c.sector_id
+SET c.multi_harvest = 1
+WHERE s.code = 'BUAH'
+   OR (s.code = 'SAYUR' AND (
+        c.name IN ('CABAI', 'CABE', 'TOMAT', 'TERONG', 'TERUNG', 'KACANG PANJANG', 'BUNCIS', 'MENTIMUN', 'TIMUN', 'PARE', 'OKRA', 'PAPRIKA', 'KECIPIR', 'LABU SIAM')
+        OR c.name LIKE 'CABAI %' OR c.name LIKE 'CABE %' OR c.name LIKE 'TOMAT %' OR c.name LIKE 'TERONG %'
+        OR c.name LIKE 'TERUNG %' OR c.name LIKE 'KACANG PANJANG %' OR c.name LIKE 'BUNCIS %' OR c.name LIKE 'MENTIMUN %'
+        OR c.name LIKE 'TIMUN %' OR c.name LIKE 'PARE %' OR c.name LIKE 'OKRA %' OR c.name LIKE 'PAPRIKA %'
+        OR c.name LIKE 'KECIPIR %' OR c.name LIKE 'LABU SIAM %'));
+
+UPDATE `productions` p
+JOIN `commodities` c ON c.id = p.commodity_id
+SET p.multi_harvest = c.multi_harvest;
+
 
 -- -----------------------------------------------------------------------------
 -- 6. REKAP BULANAN

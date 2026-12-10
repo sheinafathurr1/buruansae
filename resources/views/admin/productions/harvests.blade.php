@@ -4,7 +4,7 @@
     $term = strtolower($sector->harvestTerm());
     $commodity = display_name($production->commodity->name);
     $title = 'Data '.$term.' '.$commodity;
-    $multiple = $sector->allowsMultipleHarvests();
+    $multiple = $production->harvestsRepeatedly($sector);
     $canAdd = $multiple || $harvests->isEmpty();
     $next = $production->harvest_count + 1;
     $losses = $harvests->filter(fn ($h) => $h->outcome?->isLoss());
