@@ -30,6 +30,11 @@
     <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="32x32">
     <link rel="icon" type="image/png" sizes="192x192" href="{{ asset('images/brand/icon-192.png') }}">
     <link rel="apple-touch-icon" href="{{ asset('images/brand/icon-180.png') }}">
+    {{-- PWA: bisa dipasang di ponsel sebagai aplikasi "Buruan SAE". --}}
+    <link rel="manifest" href="{{ route('manifest.portal') }}">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Buruan SAE">
+    <meta name="service-worker" content="{{ asset('sw.js') }}">
 
     @vite(['resources/css/app.css', 'resources/js/app.js', ...$scripts])
     <noscript><style>[data-mobile-collapsible]{display:block!important}[data-js-only]{display:none!important}</style></noscript>

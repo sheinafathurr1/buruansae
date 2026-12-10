@@ -145,6 +145,28 @@ class SectorDashboardTest extends TestCase
         $this->assertEqualsWithDelta(5, $this->dashboard(['end_date' => '2026-03-31'])->summary()['harvest']['quantity'], 0.001);
     }
 
+    public function test_late_only_counts_estimates_from_the_last_seven_days(): void
+    {
+        $group = FarmerGroup::factory()->for($this->villageA2)->create();
+        $make = fn (string $date, float $estimate) => Production::factory()->for($group)->for($this->kangkung)->pending($date, $estimate)->create();
+        $make('2026-06-08', 2);   // 7 hari lalu: masih dihitung
+        $make('2026-06-07', 100); // 8 hari lalu: tidak
+        $make('2025-12-01', 100); // sudah lama: tidak
+        $make('2026-06-15', 100); // hari ini: belum terlambat
+
+        $summary = $this->dashboard()->summary();
+        $this->assertEqualsWithDelta(6, $summary['late']['estimate'], 0.001, 'Perkiraan 10 Jun (4) + 8 Jun (2).');
+        $this->assertSame(2, $summary['late']['cycles']);
+        $this->assertSame(7, $summary['pending']['cycles'], 'Belum panen tetap menghitung semuanya (3 + 4).');
+        $this->assertSame([['COBLONG', 6.0, 2, '2026-06-08']], $this->dashboard()->lateByArea()
+            ->map(fn ($r) => [$r->name, $r->total, $r->cycles, $r->date])->all());
+
+        $this->get('/vegetable')->assertOk()
+            ->assertSee('Terlambat panen 7 hari terakhir')
+            ->assertSee('2 siklus lewat perkiraan dalam 7 hari terakhir')
+            ->assertSee('8 Jun 2026 dan 14 Jun 2026');
+    }
+
     public function test_upcoming_is_sorted_by_nearest_date(): void
     {
         $rows = $this->dashboard()->upcomingByArea();

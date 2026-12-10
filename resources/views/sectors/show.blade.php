@@ -154,10 +154,20 @@
                         </p>
                         <p class="mt-2 text-sm text-ink-soft">
                             {{ $term === 'Produksi' ? 'Sudah diproduksi' : 'Sudah dipanen' }}: {{ format_number($summary['harvest']['cycles'], 0) }} siklus oleh {{ format_number($summary['harvest']['groups'], 0) }} kelompok
+                            @if ($summary['harvest']['harvests'] > $summary['harvest']['cycles'])
+                                ({{ format_number($summary['harvest']['harvests'], 0) }} kali {{ $termLower }})
+                            @endif
                             @if ($sector->tracksHeadCount() && $summary['harvest']['heads'] > 0)
                                 · {{ format_number($summary['harvest']['heads'], 0) }} ekor
                             @endif
                         </p>
+                        @if ($summary['losses']['harvests'] > 0)
+                            <p class="mt-1 text-sm text-ink-soft">
+                                {{ 'Termasuk '.format_number($summary['losses']['harvests'], 0).' catatan gagal '.$termLower
+                                    .($summary['losses']['total'] > 0 ? ' ('.format_number($summary['losses']['total'], 0).' gagal total)' : '')
+                                    .($summary['losses']['lost'] > 0 ? '; perkiraan hasil yang hilang ± '.format_quantity($summary['losses']['lost'], $unit) : '') }}.
+                            </p>
+                        @endif
                     </div>
                     @if ($selectedCommodity?->image_url)
                         <img src="{{ $selectedCommodity->image_url }}" alt="{{ display_name($selectedCommodity->name) }}" class="arch aspect-[4/5] w-24 shrink-0 object-cover ring-4 ring-white sm:w-28">
@@ -168,7 +178,7 @@
                     <dl class="contents">
                         @foreach ([
                             ['Belum '.$termLower, $summary['pending'], 'perkiraan dari '.format_number($summary['pending']['cycles'], 0).' siklus'.($sector->initialQuantityUnit() && $summary['pending']['initial'] > 0 ? ' ('.format_quantity($summary['pending']['initial'], $sector->initialQuantityUnit(), 0).')' : ''), false],
-                            ['Terlambat panen', $summary['late'], format_number($summary['late']['cycles'], 0).' siklus melewati perkiraan tanggal panen', $summary['late']['cycles'] > 0],
+                            ['Terlambat panen', $summary['late'], format_number($summary['late']['cycles'], 0).' siklus lewat perkiraan dalam '.SectorDashboard::LATE_DAYS.' hari terakhir', $summary['late']['cycles'] > 0],
                             ['Panen '.SectorDashboard::UPCOMING_DAYS.' hari ke depan', $summary['upcoming'], format_number($summary['upcoming']['cycles'], 0).' siklus, s.d. '.format_date(today()->addDays(SectorDashboard::UPCOMING_DAYS)), false],
                         ] as [$label, $figure, $note, $alert])
                             <div class="flex flex-col border-t border-rule pt-4 lg:border-t-0 lg:px-6 lg:pt-0 lg:last:pr-0">
@@ -217,12 +227,12 @@
             <div class="grid gap-6 lg:grid-cols-2">
                 @include('sectors.partials.area-list', [
                     'rows' => $lateByArea,
-                    'title' => 'Terlambat panen',
-                    'subtitle' => 'Belum dipanen padahal perkiraan tanggal panen sudah lewat.',
+                    'title' => 'Terlambat panen '.SectorDashboard::LATE_DAYS.' hari terakhir',
+                    'subtitle' => 'Belum dipanen padahal perkiraan panennya jatuh antara '.format_date(today()->subDays(SectorDashboard::LATE_DAYS)).' dan '.format_date(today()->subDay()).'.',
                     'icon' => 'exclamation-triangle',
                     'tone' => 'critical',
                     'dateLabel' => 'Perkiraan tertua',
-                    'emptyTitle' => 'Tidak ada yang terlambat panen',
+                    'emptyTitle' => 'Tidak ada yang terlambat panen dalam '.SectorDashboard::LATE_DAYS.' hari terakhir',
                 ])
                 @include('sectors.partials.area-list', [
                     'rows' => $upcomingByArea,
@@ -231,7 +241,7 @@
                     'icon' => 'calendar-days',
                     'tone' => 'neutral',
                     'dateLabel' => 'Perkiraan terdekat',
-                    'emptyTitle' => 'Tidak ada panen dalam 7 hari ke depan',
+                    'emptyTitle' => 'Tidak ada panen dalam '.SectorDashboard::UPCOMING_DAYS.' hari ke depan',
                 ])
             </div>
 

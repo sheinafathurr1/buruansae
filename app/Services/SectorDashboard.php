@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\DistributionGroup;
+use App\Enums\HarvestOutcome;
 use App\Enums\SectorType;
 use App\Models\Sector;
 use App\Support\DashboardFilters;
@@ -15,9 +16,14 @@ use Illuminate\Support\Facades\DB;
  * Angka-angka dashboard satu sektor, dihitung langsung di database (SUM/GROUP BY).
  *
  * Definisi (sama dengan aplikasi lama):
- * - Sudah panen   : harvest_quantity terisi; rentang tanggal memakai harvest_date.
+ * - Sudah panen   : tiap kali panen (tabel harvests); rentang tanggal memakai
+ *                   tanggal panen masing-masing, jadi cabai yang dipanen
+ *                   Januari & Februari terbagi ke dua bulan itu.
  * - Belum panen   : harvest_date kosong; rentang tanggal memakai estimated_harvest_date.
- * - Terlambat     : belum panen dan estimated_harvest_date sudah lewat (tanpa filter tanggal).
+ * - Terlambat     : belum panen dan estimated_harvest_date jatuh dalam 7 hari
+ *                   terakhir (kemarin s.d. 7 hari lalu), tanpa filter tanggal.
+ *                   Yang lebih lama tidak ditampilkan di portal; daftar lengkapnya
+ *                   ada di dashboard pengelola (tab Terlambat).
  * - 7 hari ke depan: belum panen dan estimated_harvest_date antara hari ini s.d. +7 hari.
  *
  * Rincian per wilayah dikelompokkan per kecamatan, atau per kelurahan bila
@@ -26,6 +32,9 @@ use Illuminate\Support\Facades\DB;
 class SectorDashboard
 {
     public const UPCOMING_DAYS = 7;
+
+    /** Terlambat panen di portal hanya yang perkiraannya lewat dalam sekian hari terakhir. */
+    public const LATE_DAYS = 7;
 
     private readonly Carbon $today;
 
@@ -46,7 +55,8 @@ class SectorDashboard
 
     /**
      * @return array{
-     *     harvest: array{quantity: float, heads: float, cycles: int, groups: int},
+     *     harvest: array{quantity: float, heads: float, cycles: int, groups: int, harvests: int},
+     *     losses: array{harvests: int, total: int, lost: float},
      *     pending: array{initial: float, estimate: float, cycles: int},
      *     late: array{estimate: float, cycles: int},
      *     upcoming: array{estimate: float, cycles: int},
@@ -55,10 +65,14 @@ class SectorDashboard
     public function summary(): array
     {
         $harvest = $this->harvested($this->base())
-            ->selectRaw('COALESCE(SUM(p.harvest_quantity), 0) AS quantity')
-            ->selectRaw('COALESCE(SUM(p.harvest_head_count), 0) AS heads')
-            ->selectRaw('COUNT(*) AS cycles')
+            ->selectRaw('COALESCE(SUM(h.quantity), 0) AS quantity')
+            ->selectRaw('COALESCE(SUM(h.head_count), 0) AS heads')
+            ->selectRaw('COUNT(DISTINCT p.id) AS cycles')
+            ->selectRaw('COUNT(*) AS harvests')
             ->selectRaw('COUNT(DISTINCT p.farmer_group_id) AS group_count')
+            ->selectRaw('SUM(CASE WHEN h.outcome <> ? THEN 1 ELSE 0 END) AS loss_count', [HarvestOutcome::Normal->value])
+            ->selectRaw('SUM(CASE WHEN h.outcome = ? THEN 1 ELSE 0 END) AS total_loss_count', [HarvestOutcome::TotalLoss->value])
+            ->selectRaw('COALESCE(SUM(h.lost_quantity), 0) AS lost')
             ->first();
 
         $pending = $this->pending($this->base())
@@ -83,6 +97,12 @@ class SectorDashboard
                 'heads' => (float) $harvest->heads,
                 'cycles' => (int) $harvest->cycles,
                 'groups' => (int) $harvest->group_count,
+                'harvests' => (int) $harvest->harvests,
+            ],
+            'losses' => [
+                'harvests' => (int) $harvest->loss_count,
+                'total' => (int) $harvest->total_loss_count,
+                'lost' => (float) $harvest->lost,
             ],
             'pending' => [
                 'initial' => (float) $pending->initial,
@@ -97,7 +117,7 @@ class SectorDashboard
     /** @return Collection<int, object{id: int, name: string, total: float, cycles: int}> */
     public function harvestByArea(): Collection
     {
-        return $this->groupByArea($this->harvested($this->base()), 'p.harvest_quantity')
+        return $this->groupByArea($this->harvested($this->base()), 'h.quantity', 'COUNT(DISTINCT p.id)')
             ->get()
             ->map(fn ($row) => $this->castAreaRow($row))
             ->filter(fn ($row) => $row->total > 0)
@@ -143,7 +163,7 @@ class SectorDashboard
     public function distributionSummary(): Collection
     {
         return $this->harvested($this->base())
-            ->join('distributions as dist', 'dist.production_id', '=', 'p.id')
+            ->join('distributions as dist', 'dist.harvest_id', '=', 'h.id')
             ->join('recipient_categories as rc', 'rc.id', '=', 'dist.recipient_category_id')
             ->groupBy('rc.id', 'rc.code', 'rc.name', 'rc.sort_order')
             ->orderBy('rc.sort_order')
@@ -177,11 +197,12 @@ class SectorDashboard
             ->when($this->filters->districtId, fn (Builder $q, int $id) => $q->where('v.district_id', $id));
     }
 
+    /** Tiap kali panen (alias h) dalam rentang tanggal filter. */
     public function harvested(Builder $query): Builder
     {
-        $query->whereNotNull('p.harvest_quantity');
+        $query->join('harvests as h', 'h.production_id', '=', 'p.id');
 
-        return $this->filters->applyDateRange($query, 'p.harvest_date');
+        return $this->filters->applyDateRange($query, 'h.harvest_date');
     }
 
     public function pending(Builder $query): Builder
@@ -195,7 +216,14 @@ class SectorDashboard
     {
         return $query
             ->whereNull('p.harvest_date')
+            ->where('p.estimated_harvest_date', '>=', $this->lateSince()->toDateString())
             ->where('p.estimated_harvest_date', '<', $this->today->toDateString());
+    }
+
+    /** Tanggal perkiraan panen paling lama yang masih dihitung terlambat. */
+    public function lateSince(): Carbon
+    {
+        return $this->today->copy()->subDays(self::LATE_DAYS);
     }
 
     public function upcoming(Builder $query): Builder
@@ -206,7 +234,7 @@ class SectorDashboard
             ->where('p.estimated_harvest_date', '<', $this->today->copy()->addDays(self::UPCOMING_DAYS + 1)->toDateString());
     }
 
-    private function groupByArea(Builder $query, string $sumColumn): Builder
+    private function groupByArea(Builder $query, string $sumColumn, string $countExpression = 'COUNT(*)'): Builder
     {
         [$id, $name] = $this->areaLevel() === 'village' ? ['v.id', 'v.name'] : ['d.id', 'd.name'];
 
@@ -214,7 +242,7 @@ class SectorDashboard
             ->groupBy($id, $name)
             ->select("{$id} as id", "{$name} as name")
             ->selectRaw("COALESCE(SUM({$sumColumn}), 0) AS total")
-            ->selectRaw('COUNT(*) AS cycles')
+            ->selectRaw("{$countExpression} AS cycles")
             ->orderByDesc('total')
             ->orderBy($name);
     }

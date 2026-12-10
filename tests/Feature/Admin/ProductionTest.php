@@ -31,7 +31,7 @@ class ProductionTest extends TestCase
         parent::setUp();
         Carbon::setTestNow('2026-06-15 09:00:00');
         Storage::fake('public');
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->admin()->create());
 
         $this->group = FarmerGroup::factory()->create(['name' => 'Buruan SAE Sauyunan']);
         $this->kangkung = Commodity::factory()->inSector('SAYUR')->create(['name' => 'KANGKUNG', 'growing_days' => 25]);
@@ -66,7 +66,11 @@ class ProductionTest extends TestCase
             $this->get("/admin/produksi/{$sector->value}/tambah")->assertOk();
         }
         $this->get("/admin/produksi/vegetable/{$production->id}/ubah")->assertOk();
-        $this->get("/admin/produksi/vegetable/{$production->id}/panen")->assertOk()->assertSee('Konsumsi Pribadi');
+        $this->get("/admin/produksi/vegetable/{$production->id}/panen")->assertOk()->assertSee('Catatan panen')->assertSee('Ke-1');
+        $this->get("/admin/produksi/vegetable/{$production->id}/panen/{$production->harvests()->value('id')}/ubah")->assertOk();
+
+        $pending = Production::factory()->for($this->group)->for($this->kangkung)->pending('2026-06-20')->create();
+        $this->get("/admin/produksi/vegetable/{$pending->id}/panen/catat")->assertOk()->assertSee('Konsumsi Pribadi')->assertSee('Gagal total');
     }
 
     public function test_planting_data_is_created_with_an_estimated_harvest_date(): void
@@ -133,8 +137,9 @@ class ProductionTest extends TestCase
         $production = Production::factory()->for($this->group)->for($this->kangkung)->pending('2026-06-20')->create();
         Cache::put(HomeStatistics::CACHE_KEY, ['stale' => true]);
 
-        $this->put("/admin/produksi/vegetable/{$production->id}/panen", [
+        $this->post("/admin/produksi/vegetable/{$production->id}/panen", [
             'harvest_date' => '2026-06-14',
+            'harvest_completed' => '1',
             'photo' => UploadedFile::fake()->image('panen.jpg', 2400, 1600),
             'selling_price' => 50000,
             'distributions' => [
@@ -155,8 +160,9 @@ class ProductionTest extends TestCase
 
         // Ubah lagi tanpa foto baru: foto lama tetap, kategori yang dikosongkan terhapus.
         $image = $production->image;
-        $this->put("/admin/produksi/vegetable/{$production->id}/panen", [
+        $this->put("/admin/produksi/vegetable/{$production->id}/panen/{$production->harvests()->sole()->id}", [
             'harvest_date' => '2026-06-14',
+            'harvest_completed' => '1',
             'distributions' => ['KP' => ['quantity' => '10'], 'STUNTING' => ['quantity' => '']],
         ])->assertSessionHasNoErrors();
 
@@ -171,10 +177,12 @@ class ProductionTest extends TestCase
         $production = Production::factory()->for($this->group)->for($this->kangkung)->pending('2026-06-20')->create(['start_date' => '2026-06-01']);
         $url = "/admin/produksi/vegetable/{$production->id}/panen";
 
-        $this->put($url, ['harvest_date' => '2026-05-01', 'distributions' => ['KP' => ['quantity' => '']]])
-            ->assertSessionHasErrors(['harvest_date', 'photo', 'distributions']);
+        $this->post($url, ['harvest_date' => '2026-05-01', 'distributions' => ['KP' => ['quantity' => '']]])
+            ->assertSessionHasErrors(['harvest_date', 'photo', 'distributions'])
+            // Kangkung sekali panen: panen ini otomatis menutup siklus, tidak perlu memilih.
+            ->assertSessionDoesntHaveErrors('harvest_completed');
 
-        $this->put($url, [
+        $this->post($url, [
             'harvest_date' => '2026-06-16', 'photo' => UploadedFile::fake()->image('a.jpg'),
             'distributions' => ['DIJUAL' => ['quantity' => '5']],
         ])->assertSessionHasErrors([
@@ -182,7 +190,7 @@ class ProductionTest extends TestCase
             'selling_price' => 'Total harga jual wajib diisi karena ada hasil yang dijual.',
         ]);
 
-        $this->put($url, [
+        $this->post($url, [
             'harvest_date' => '2026-06-10', 'photo' => UploadedFile::fake()->create('a.pdf', 10, 'application/pdf'),
             'distributions' => ['KP' => ['quantity' => '1'], 'SEKOLAH' => ['quantity' => '1']],
         ])->assertSessionHasErrors(['photo', 'distributions' => 'Kategori penyaluran tidak dikenal.']);
@@ -192,15 +200,15 @@ class ProductionTest extends TestCase
     {
         $lele = Commodity::factory()->inSector('IKAN')->create();
         $fish = Production::factory()->for($this->group)->for($lele)->pending('2026-06-20')->create();
-        $this->put("/admin/produksi/fish/{$fish->id}/panen", [
-            'harvest_date' => '2026-06-14', 'photo' => UploadedFile::fake()->image('a.jpg'),
+        $this->post("/admin/produksi/fish/{$fish->id}/panen", [
+            'harvest_date' => '2026-06-14', 'harvest_completed' => '1', 'photo' => UploadedFile::fake()->image('a.jpg'),
             'distributions' => ['KP' => ['quantity' => '2']],
         ])->assertSessionHasErrors('harvest_head_count');
 
         $jeruk = Commodity::factory()->inSector('BUAH')->create();
         $fruit = Production::factory()->for($this->group)->for($jeruk)->pending('2026-06-20')->create();
-        $this->put("/admin/produksi/fruit/{$fruit->id}/panen", [
-            'harvest_date' => '2026-06-14', 'photo' => UploadedFile::fake()->image('a.jpg'),
+        $this->post("/admin/produksi/fruit/{$fruit->id}/panen", [
+            'harvest_date' => '2026-06-14', 'harvest_completed' => '1', 'photo' => UploadedFile::fake()->image('a.jpg'),
             'distributions' => ['KP' => ['quantity' => '2']],
             'fertilizer' => ['applied_date' => '2026-06-02', 'name' => 'Kompos', 'quantity' => '5'],
         ])->assertSessionHasNoErrors();
@@ -214,8 +222,9 @@ class ProductionTest extends TestCase
         $legacy = RecipientCategory::create(['code' => 'DIBAGIKAN_REKAP', 'name' => 'Rekap', 'sort_order' => 19]);
         Distribution::factory()->for($production)->create(['recipient_category_id' => $legacy->id, 'quantity' => null, 'person_count' => 40]);
 
-        $this->put("/admin/produksi/nursery/{$production->id}/panen", [
+        $this->put("/admin/produksi/nursery/{$production->id}/panen/{$production->harvests()->sole()->id}", [
             'harvest_date' => '2026-06-10',
+            'harvest_completed' => '1',
             'distributions' => ['MS' => ['quantity' => '100'], 'SEKOLAH' => ['quantity' => '50']],
         ])->assertSessionHasNoErrors();
 
@@ -235,7 +244,7 @@ class ProductionTest extends TestCase
 
         $this->get('/admin/produksi/vegetable')
             ->assertOk()
-            ->assertViewHas('counts', ['all' => 3, 'pending' => 2, 'late' => 1, 'harvested' => 1])
+            ->assertViewHas('counts', ['all' => 3, 'pending' => 2, 'late' => 1, 'ongoing' => 0, 'harvested' => 1, 'failed' => 0])
             ->assertDontSee('Kelompok Terhapus');
 
         $this->get('/admin/produksi/vegetable?status=late')->assertViewHas('productions', fn ($p) => $p->total() === 1);
@@ -278,8 +287,9 @@ class ProductionTest extends TestCase
         Storage::disk('public')->assertExists($path);
 
         // Mengganti foto satu data panen tidak menghapus foto yang masih dipakai data lain.
-        $this->put("/admin/produksi/vegetable/{$second->id}/panen", [
+        $this->put("/admin/produksi/vegetable/{$second->id}/panen/{$second->harvests()->sole()->id}", [
             'harvest_date' => '2026-06-14',
+            'harvest_completed' => '1',
             'photo' => UploadedFile::fake()->image('baru.jpg'),
             'distributions' => ['KP' => ['quantity' => '2']],
         ])->assertSessionHasNoErrors();

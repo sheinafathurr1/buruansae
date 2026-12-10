@@ -46,7 +46,7 @@ class CommodityController extends Controller
 
     public function store(CommodityRequest $request): RedirectResponse
     {
-        $data = $request->safe()->only(['sector_id', 'name', 'growing_days']);
+        $data = $this->commodityData($request);
 
         if ($request->hasFile('image')) {
             $data['image'] = ImageStore::store($request->file('image'), Commodity::IMAGE_DIRECTORY);
@@ -67,7 +67,7 @@ class CommodityController extends Controller
 
     public function update(CommodityRequest $request, Commodity $commodity): RedirectResponse
     {
-        $data = $request->safe()->only(['sector_id', 'name', 'growing_days']);
+        $data = $this->commodityData($request);
 
         if ((int) $commodity->sector_id !== (int) $data['sector_id'] && $commodity->productions()->exists()) {
             return back()->withInput()->withErrors(['sector_id' => 'Sektor tidak bisa diubah karena komoditas ini sudah dipakai data produksi.']);
@@ -81,6 +81,7 @@ class CommodityController extends Controller
         }
 
         $commodity->update($data);
+        $commodity->syncOpenPlantings();
 
         if (array_key_exists('image', $data) && $oldImage) {
             ImageStore::delete($oldImage, Commodity::IMAGE_DIRECTORY);
@@ -100,6 +101,18 @@ class CommodityController extends Controller
         ImageStore::delete($commodity->image, Commodity::IMAGE_DIRECTORY);
 
         return redirect()->route('admin.komoditas.index')->with('success', "Komoditas {$commodity->name} berhasil dihapus.");
+    }
+
+    /** @return array<string, mixed> */
+    private function commodityData(CommodityRequest $request): array
+    {
+        $multi = $request->boolean('multi_harvest');
+
+        return $request->safe()->only(['sector_id', 'name', 'growing_days']) + [
+            'multi_harvest' => $multi,
+            'estimated_harvest_count' => $multi ? $request->validated('estimated_harvest_count') : null,
+            'harvest_period_days' => $multi ? $request->validated('harvest_period_days') : null,
+        ];
     }
 
     private function sectors()

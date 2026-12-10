@@ -32,12 +32,14 @@ SELECT id, name FROM `buruansae_lama`.`data_kecamatan` ORDER BY id;
 INSERT INTO `villages` (id, district_id, name, latitude, longitude)
 SELECT id, id_kecamatan, name, latitude, longitude FROM `buruansae_lama`.`data_kelurahan` ORDER BY id;
 
+-- Kolom penyuluh & pendamping lama tidak dipindah: penanggung jawab kelompok kini
+-- petugas (akun staf) yang ditugaskan admin dari dashboard (tabel farmer_group_user).
 INSERT INTO `farmer_groups`
-  (id, village_id, rw, name, leader_name, phone, extension_officer, facilitator,
+  (id, village_id, rw, name, leader_name, phone,
    land_area_m2, land_status, is_active, status_note, land_photo, leader_photo,
    description_url, created_at, updated_at)
 SELECT g.id_kelompok, v.id, CAST(g.rw AS UNSIGNED), g.nama_kelompok, g.nama_ketua, g.nomor_kontak,
-       g.penyuluh, g.pendamping, g.luas_lahan, g.status_lahan,
+       g.luas_lahan, g.status_lahan,
        CASE UPPER(g.status_keaktifan) WHEN 'AKTIF' THEN 1 WHEN 'TIDAK AKTIF' THEN 0 END,
        g.keterangan_status, g.foto_lahan, g.foto_ketua, g.link_deskripsi, g.created_at, g.updated_at
 FROM `buruansae_lama`.`data_kelompok` g
@@ -419,6 +421,138 @@ WHERE x.qty IS NOT NULL OR x.kk IS NOT NULL OR x.orang IS NOT NULL;
 
 
 -- -----------------------------------------------------------------------------
+-- 5b. PANEN
+--     Data lama hanya punya satu kali panen per siklus → menjadi panen ke-1
+--     (tabel harvests) dan ditandai selesai. Kolom harvest_* di productions
+--     tetap berisi ringkasannya. Sama dengan migrasi
+--     2026_12_09_000100_add_multiple_harvests_and_crop_failure.
+-- -----------------------------------------------------------------------------
+INSERT INTO `harvests`
+  (production_id, harvest_date, quantity, head_count, selling_price, outcome, image, created_at, updated_at)
+SELECT id, harvest_date, harvest_quantity, harvest_head_count, selling_price, 'normal', image, created_at, updated_at
+FROM `productions`
+WHERE harvest_date IS NOT NULL
+ORDER BY id;
+
+UPDATE `distributions` d
+JOIN `harvests` h ON h.production_id = d.production_id
+SET d.harvest_id = h.id
+WHERE d.harvest_id IS NULL;
+
+UPDATE `productions`
+SET harvest_count = 1, last_harvest_date = harvest_date, harvest_completed = 1, harvest_outcome = 'normal'
+WHERE harvest_date IS NOT NULL;
+
+-- Komoditas yang dipanen berkali-kali (semua buah; cabai, tomat, terong, dst.),
+-- lalu jenis panen data tanam mengikuti komoditasnya. Sama dengan migrasi
+-- 2026_12_09_000100 dan 2026_12_10_000100_add_multi_harvest_to_productions.
+UPDATE `commodities` c
+JOIN `sectors` s ON s.id = c.sector_id
+SET c.multi_harvest = 1
+WHERE s.code = 'BUAH'
+   OR (s.code = 'SAYUR' AND (
+        c.name IN ('CABAI', 'CABE', 'TOMAT', 'TERONG', 'TERUNG', 'KACANG PANJANG', 'BUNCIS', 'MENTIMUN', 'TIMUN', 'PARE', 'OKRA', 'PAPRIKA', 'KECIPIR', 'LABU SIAM')
+        OR c.name LIKE 'CABAI %' OR c.name LIKE 'CABE %' OR c.name LIKE 'TOMAT %' OR c.name LIKE 'TERONG %'
+        OR c.name LIKE 'TERUNG %' OR c.name LIKE 'KACANG PANJANG %' OR c.name LIKE 'BUNCIS %' OR c.name LIKE 'MENTIMUN %'
+        OR c.name LIKE 'TIMUN %' OR c.name LIKE 'PARE %' OR c.name LIKE 'OKRA %' OR c.name LIKE 'PAPRIKA %'
+        OR c.name LIKE 'KECIPIR %' OR c.name LIKE 'LABU SIAM %'));
+
+UPDATE `productions` p
+JOIN `commodities` c ON c.id = p.commodity_id
+SET p.multi_harvest = c.multi_harvest;
+
+-- Angka bawaan sayuran yang dipanen berulang: perkiraan berapa kali panen &
+-- lama masa panen (hari), lalu perkiraan data tanam yang masih dipanen
+-- (akhir panen = perkiraan panen pertama + masa panen). Sama dengan migrasi
+-- 2026_12_11_000100 dan 2026_12_12_000100_add_harvest_period.
+UPDATE `commodities` c
+JOIN `sectors` s ON s.id = c.sector_id
+JOIN (
+            SELECT 'CABAI' AS name, 12 AS harvests, 90 AS days
+  UNION ALL SELECT 'CABE', 12, 90
+  UNION ALL SELECT 'TOMAT', 10, 45
+  UNION ALL SELECT 'TERONG', 12, 60
+  UNION ALL SELECT 'TERUNG', 12, 60
+  UNION ALL SELECT 'KACANG PANJANG', 10, 30
+  UNION ALL SELECT 'BUNCIS', 7, 21
+  UNION ALL SELECT 'MENTIMUN', 8, 25
+  UNION ALL SELECT 'TIMUN', 8, 25
+  UNION ALL SELECT 'PARE', 10, 45
+  UNION ALL SELECT 'OKRA', 15, 45
+  UNION ALL SELECT 'PAPRIKA', 6, 60
+  UNION ALL SELECT 'KECIPIR', 10, 60
+  UNION ALL SELECT 'LABU SIAM', 12, 120
+) d ON c.name = d.name OR c.name LIKE CONCAT(d.name, ' %')
+SET c.estimated_harvest_count = COALESCE(c.estimated_harvest_count, d.harvests),
+    c.harvest_period_days = COALESCE(c.harvest_period_days, d.days)
+WHERE s.code = 'SAYUR' AND c.multi_harvest = 1;
+
+-- Angka bawaan buah (migrasi 2026_12_13_000100_add_fruit_harvest_defaults). Pohon buah:
+-- satu siklus = satu musim berbuah. Nama spesifik (JAMBU AIR, JERUK LEMON) diisi dulu,
+-- lalu nama umum (JAMBU, JERUK) hanya mengisi yang masih kosong.
+UPDATE `commodities` c
+JOIN `sectors` s ON s.id = c.sector_id
+JOIN (
+            SELECT 'JAMBU KRISTAL' AS name, 6 AS harvests, 45 AS days
+  UNION ALL SELECT 'JAMBU BIJI', 6, 45
+  UNION ALL SELECT 'JAMBU AIR', 4, 30
+  UNION ALL SELECT 'JERUK LEMON', 6, 90
+  UNION ALL SELECT 'JERUK NIPIS', 6, 90
+  UNION ALL SELECT 'JERUK LIMAU', 6, 90
+) d ON c.name = d.name OR c.name LIKE CONCAT(d.name, ' %')
+SET c.estimated_harvest_count = COALESCE(c.estimated_harvest_count, d.harvests),
+    c.harvest_period_days = COALESCE(c.harvest_period_days, d.days)
+WHERE s.code = 'BUAH' AND c.multi_harvest = 1;
+
+UPDATE `commodities` c
+JOIN `sectors` s ON s.id = c.sector_id
+JOIN (
+            SELECT 'JAMBU' AS name, 6 AS harvests, 45 AS days
+  UNION ALL SELECT 'LEMON', 6, 90
+  UNION ALL SELECT 'JERUK', 6, 90
+  UNION ALL SELECT 'MELON', 3, 14
+  UNION ALL SELECT 'SEMANGKA', 3, 14
+  UNION ALL SELECT 'BLEWAH', 3, 14
+  UNION ALL SELECT 'STROBERI', 52, 365
+  UNION ALL SELECT 'STRAWBERRY', 52, 365
+  UNION ALL SELECT 'STRAWBERI', 52, 365
+  UNION ALL SELECT 'PEPAYA', 96, 730
+  UNION ALL SELECT 'BUAH NAGA', 12, 180
+  UNION ALL SELECT 'MARKISA', 12, 90
+  UNION ALL SELECT 'ANGGUR', 3, 14
+  UNION ALL SELECT 'MANGGA', 5, 60
+  UNION ALL SELECT 'ALPUKAT', 5, 90
+  UNION ALL SELECT 'RAMBUTAN', 4, 45
+  UNION ALL SELECT 'DURIAN', 6, 60
+  UNION ALL SELECT 'MANGGIS', 5, 60
+  UNION ALL SELECT 'KELENGKENG', 3, 30
+  UNION ALL SELECT 'LENGKENG', 3, 30
+  UNION ALL SELECT 'SAWO', 6, 90
+  UNION ALL SELECT 'SALAK', 6, 90
+  UNION ALL SELECT 'BELIMBING', 4, 30
+  UNION ALL SELECT 'SIRSAK', 8, 120
+  UNION ALL SELECT 'TERONG BELANDA', 8, 90
+  UNION ALL SELECT 'TERUNG BELANDA', 8, 90
+  UNION ALL SELECT 'PISANG', 3, 365
+  UNION ALL SELECT 'NANAS', 2, 450
+  UNION ALL SELECT 'NENAS', 2, 450
+  UNION ALL SELECT 'TIN', 12, 90
+  UNION ALL SELECT 'DELIMA', 4, 45
+  UNION ALL SELECT 'APEL', 3, 21
+) d ON c.name = d.name OR c.name LIKE CONCAT(d.name, ' %')
+SET c.estimated_harvest_count = COALESCE(c.estimated_harvest_count, d.harvests),
+    c.harvest_period_days = COALESCE(c.harvest_period_days, d.days)
+WHERE s.code = 'BUAH' AND c.multi_harvest = 1;
+
+UPDATE `productions` p
+JOIN `commodities` c ON c.id = p.commodity_id
+SET p.estimated_harvest_count = COALESCE(p.estimated_harvest_count, c.estimated_harvest_count),
+    p.estimated_harvest_end_date = COALESCE(p.estimated_harvest_end_date,
+        DATE_ADD(p.estimated_harvest_date, INTERVAL c.harvest_period_days DAY))
+WHERE p.multi_harvest = 1 AND p.harvest_completed = 0;
+
+
+-- -----------------------------------------------------------------------------
 -- 6. REKAP BULANAN
 -- -----------------------------------------------------------------------------
 INSERT INTO `monthly_distribution_recaps`
@@ -435,9 +569,10 @@ ORDER BY r.id_distribusi;
 --    Hash password Myth/Auth = bcrypt(base64(sha384(password))), sedangkan
 --    Laravel = bcrypt(password). Hash lama disalin apa adanya, tapi TIDAK BISA
 --    dipakai login di Laravel — setel ulang password tiap akun (lihat README).
+--    Aplikasi lama tidak membedakan hak akses, jadi semua akun menjadi admin.
 -- -----------------------------------------------------------------------------
-INSERT INTO `users` (id, name, username, email, password, is_active, created_at, updated_at)
-SELECT id, COALESCE(username, email), username, email, password_hash, COALESCE(active, 1), created_at, updated_at
+INSERT INTO `users` (id, name, username, role, email, password, is_active, created_at, updated_at)
+SELECT id, COALESCE(username, email), username, 'admin', email, password_hash, COALESCE(active, 1), created_at, updated_at
 FROM `buruansae_lama`.`users`
 WHERE deleted_at IS NULL
 ORDER BY id;

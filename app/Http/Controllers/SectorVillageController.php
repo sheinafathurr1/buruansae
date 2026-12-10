@@ -9,7 +9,6 @@ use App\Models\Village;
 use App\Services\SectorDashboard;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 /**
@@ -25,10 +24,13 @@ class SectorVillageController extends Controller
         $dashboard = new SectorDashboard($sector, $request->sector(), $request->filters());
         $ids = $dashboard->harvested($dashboard->base())->where('g.village_id', $village->id)->select('p.id');
 
-        $productions = $this->paginate($ids, ['harvest_date', 'id'], $sector);
-        $distributionCategories = $this->distributionCategories($productions->getCollection());
+        // Per data tanam, hanya kali panen dalam periode filter (cabai bisa dipanen berkali-kali).
+        $productions = $this->paginate($ids, ['last_harvest_date', 'id'], [
+            'harvests' => fn ($q) => $dashboard->filters->applyDateRange($q->chronological(), 'harvest_date'),
+            'harvests.distributions.recipientCategory',
+        ]);
 
-        return $this->respond($request, 'harvested', compact('sector', 'village', 'productions', 'distributionCategories') + [
+        return $this->respond($request, 'harvested', compact('sector', 'village', 'productions') + [
             'unit' => $request->sector()->harvest_unit,
             'filters' => $dashboard->filters,
         ]);
@@ -41,7 +43,7 @@ class SectorVillageController extends Controller
         $dashboard = new SectorDashboard($sector, $request->sector(), $request->filters());
         $ids = $dashboard->pending($dashboard->base())->where('g.village_id', $village->id)->select('p.id');
 
-        $productions = $this->paginate($ids, ['estimated_harvest_date', 'id'], $sector, ascending: true);
+        $productions = $this->paginate($ids, ['estimated_harvest_date', 'id'], ascending: true);
 
         // Lama masa tanam: dari durasi tanam komoditas, atau rata-rata dari data.
         $averageGrowingDays = $productions->getCollection()
@@ -56,11 +58,11 @@ class SectorVillageController extends Controller
         ]);
     }
 
-    private function paginate($ids, array $orderColumns, SectorType $sector, bool $ascending = false): LengthAwarePaginator
+    private function paginate($ids, array $orderColumns, array $relations = [], bool $ascending = false): LengthAwarePaginator
     {
         $relations = [
-            'farmerGroup:id,name,rw', 'commodity:id,name,growing_days', 'distributions.recipientCategory',
-            'processedProductDetail', 'seedlingDetail',
+            'farmerGroup:id,name,rw', 'commodity:id,name,growing_days', 'processedProductDetail', 'seedlingDetail',
+            ...$relations,
         ];
 
         $query = Production::query()->whereIn('id', $ids)->with($relations);
@@ -69,16 +71,6 @@ class SectorVillageController extends Controller
         }
 
         return $query->paginate(self::PER_PAGE)->withQueryString();
-    }
-
-    /** Kategori penerima yang muncul di halaman ini, berurutan. */
-    private function distributionCategories(Collection $productions): Collection
-    {
-        return $productions
-            ->flatMap(fn (Production $p) => $p->distributions->pluck('recipientCategory'))
-            ->unique('id')
-            ->sortBy('sort_order')
-            ->values();
     }
 
     private function respond(Request $request, string $kind, array $data): View

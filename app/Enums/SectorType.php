@@ -119,6 +119,21 @@ enum SectorType: string
         return in_array($this, [self::Fish, self::Livestock], true);
     }
 
+    /**
+     * Satu data tanam boleh dipanen berkali-kali (cabai, tomat, pohon buah,
+     * telur, dst.). Olahan hasil dicatat per produksi, jadi selalu sekali.
+     */
+    public function allowsMultipleHarvests(): bool
+    {
+        return $this !== self::ProcessedProduct;
+    }
+
+    /** Sektor yang bisa mencatat gagal panen (hasil berkurang atau tidak bisa dimanfaatkan). */
+    public function tracksCropFailure(): bool
+    {
+        return ! in_array($this, [self::ProcessedProduct, self::WasteProcessing], true);
+    }
+
     /** Pemberian pakan (ikan, ternak). */
     public function tracksFeed(): bool
     {

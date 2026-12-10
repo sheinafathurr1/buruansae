@@ -1,5 +1,6 @@
-{{-- Input berlabel + pesan galat. name boleh berbentuk array: feed[quantity] → galat "feed.quantity". --}}
-@props(['name', 'label', 'type' => 'text', 'value' => null, 'hint' => null, 'required' => false, 'suffix' => null, 'id' => null])
+{{-- Input berlabel + pesan galat. name boleh berbentuk array: feed[quantity] → galat "feed.quantity".
+     dynamicLabel = ekspresi Alpine untuk label yang berubah (label tetap dipakai sebelum Alpine jalan). --}}
+@props(['name', 'label', 'type' => 'text', 'value' => null, 'hint' => null, 'required' => false, 'suffix' => null, 'id' => null, 'dynamicLabel' => null])
 @php
     $key = str_replace(['[', ']'], ['.', ''], $name);
     $id ??= str_replace('.', '_', $key);
@@ -8,7 +9,7 @@
 @endphp
 <div {{ $attributes->only('class')->class('min-w-0') }}>
     <label for="{{ $id }}" class="form-label">
-        {{ $label }} @if ($required)<span class="text-red-600" aria-hidden="true">*</span>@endif
+        @if ($dynamicLabel)<span x-text="{{ $dynamicLabel }}">{{ $label }}</span>@else{{ $label }}@endif @if ($required)<span class="text-red-600" aria-hidden="true">*</span>@endif
     </label>
     <div class="relative">
         <input type="{{ $type }}" id="{{ $id }}" name="{{ $name }}" value="{{ $value }}"

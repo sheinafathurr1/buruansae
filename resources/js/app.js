@@ -59,3 +59,9 @@ Alpine.data('detailModal', () => ({
 window.Alpine = Alpine;
 Alpine.plugin([collapse, focus]);
 Alpine.start();
+
+// PWA: daftarkan service worker. Alamatnya dari <meta name="service-worker"> supaya ikut folder aplikasi di hosting.
+const serviceWorker = document.querySelector('meta[name="service-worker"]')?.content;
+if (serviceWorker && 'serviceWorker' in navigator && window.isSecureContext) {
+    window.addEventListener('load', () => navigator.serviceWorker.register(serviceWorker).catch(() => {}));
+}

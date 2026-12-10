@@ -7,13 +7,13 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Hasil yang diberikan/dijual ke satu kategori penerima */
+/** Hasil satu kali panen yang diberikan/dijual ke satu kategori penerima */
 class Distribution extends Model
 {
     /** @use HasFactory<DistributionFactory> */
     use HasFactory;
 
-    protected $fillable = ['production_id', 'recipient_category_id', 'quantity', 'household_count', 'person_count'];
+    protected $fillable = ['production_id', 'harvest_id', 'recipient_category_id', 'quantity', 'household_count', 'person_count'];
 
     protected function casts(): array
     {
@@ -27,6 +27,11 @@ class Distribution extends Model
     public function production(): BelongsTo
     {
         return $this->belongsTo(Production::class);
+    }
+
+    public function harvest(): BelongsTo
+    {
+        return $this->belongsTo(Harvest::class);
     }
 
     public function recipientCategory(): BelongsTo

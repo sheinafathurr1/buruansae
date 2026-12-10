@@ -4,8 +4,12 @@ Struktur hasil redesign (fase 2) yang dulu dikirim di folder `newdb/`, kini suda
 
 ```
 app/Enums/PlantingCategory.php, InputType.php   PHP enum + label Indonesia
-app/Models/                                     12 model + User (username, is_active)
+app/Models/                                     12 model + User (username, role, is_active)
 database/migrations/2026_09_26_*                13 migration struktur baru
+database/migrations/2026_10_20_*                peran akun, kelompok binaan staf, pencatat data produksi
+database/migrations/2026_10_21_*                riwayat aktivitas pencatatan (activity_logs)
+database/migrations/2026_10_30_*                hapus kolom penyuluh/pendamping (diganti petugas yang ditugaskan)
+database/migrations/2026_12_08_*                email akun boleh kosong
 database/seeders/SectorSeeder.php               8 sektor (data acuan)
 database/seeders/RecipientCategorySeeder.php    10 kategori penerima (data acuan)
 database/seeders/DemoSeeder.php                 data contoh untuk lokal/staging
@@ -41,19 +45,109 @@ Perbedaan dari paket `newdb/` asli:
 |---|---|
 | `districts` | Kecamatan |
 | `villages` | Kelurahan (+ `district_id`, `latitude`, `longitude`) |
-| `farmer_groups` | Kelompok Buruan SAE (RW, ketua, penyuluh, pendamping, luas & status lahan, `is_active`) |
+| `farmer_groups` | Kelompok Buruan SAE (RW, ketua, kontak, luas & status lahan, `is_active`). Penanggung jawabnya: petugas di `farmer_group_user` |
 | `sectors` | 8 sektor + `harvest_unit` (satuan hasil: `kg`, atau `pohon` untuk bibit) |
-| `commodities` | Komoditas per sektor (+ `growing_days`, `image`) |
-| `productions` | Satu siklus tanam → panen untuk **semua** sektor |
+| `commodities` | Komoditas per sektor (+ `growing_days`, `image`, `multi_harvest` = dipanen berkali-kali, `estimated_harvest_count` = perkiraan berapa kali panen, `harvest_period_days` = lama masa panen dari panen pertama sampai terakhir) |
+| `productions` | Satu siklus tanam → panen untuk **semua** sektor. Kolom `harvest_*` = ringkasan semua panennya (lihat di bawah) |
+| `harvests` | Tiap kali panen satu siklus: tanggal, hasil (`quantity`), ekor, harga jual, foto, dan kondisi: `outcome` (`normal` / `partial_loss` gagal sebagian / `total_loss` gagal total), `loss_cause` (hama, penyakit, cuaca, banjir, kekeringan, dicuri, lainnya), `lost_quantity` (perkiraan hasil yang hilang), `notes` |
 | `recipient_categories` | Kategori penerima hasil (KP, Stunting, MM, Lansia, Posyandu, ..., Dijual) |
-| `distributions` | Hasil yang disalurkan per (produksi, kategori): jumlah, KK, orang |
+| `distributions` | Hasil satu kali panen yang disalurkan per kategori (`harvest_id` + `recipient_category_id` unik; `production_id` ikut disimpan): jumlah, KK, orang |
 | `production_inputs` | Pemupukan (buah) dan pemberian pakan (ikan, ternak) |
 | `processed_product_details` | Detail produk olahan: bahan dasar, merek, resep, uji lab, halal, PIRT |
 | `seedling_details` | Detail bibit: asal bibit |
 | `monthly_distribution_recaps` | Rekap distribusi bulanan per kelurahan |
+| `users` | Akun dashboard: `username`, `email` (opsional), `role` (`admin` / `staff`), `is_active`, `must_change_password` (kata sandi sementara dari admin), `last_login_at` |
+| `farmer_group_user` | Kelompok binaan staf (banyak ke banyak: satu kelompok boleh dipegang beberapa staf) |
+| `activity_logs` | Riwayat pencatatan per akun: `action` (catat/ubah data tanam, catat/ubah/hapus panen, hapus data), sektor, produksi, kelompok, salinan nama komoditas & keterangan (mis. "Panen ke-2 · 8,5 kg", "Gagal total (banjir)") |
+
+`productions.created_by` / `updated_by` (→ `users`, kosong untuk data impor) mencatat siapa yang mengisi dan terakhir
+mengubah data. Bila akun dihapus nilainya menjadi NULL, tetapi dashboard hanya mengizinkan hapus akun yang belum pernah
+mencatat data.
+
+`activity_logs` diisi oleh `App\Services\ProductionRecorder` atas nama akun yang login (impor & seeder tidak
+tercatat). Nama komoditas dan keterangan disalin saat dicatat, jadi riwayat tetap terbaca walau datanya kemudian
+dihapus (`production_id` menjadi NULL).
 
 Relasi utama: `districts` → `villages` → `farmer_groups` → `productions` ← `commodities` ← `sectors`;
-`productions` → `distributions` ← `recipient_categories`.
+`productions` → `harvests` → `distributions` ← `recipient_categories`.
+
+### Panen bertahap & gagal panen
+
+Cabai, tomat, pohon buah, dan sejenisnya dipanen berkali-kali dari satu kali tanam: satu baris `productions`
+punya beberapa baris `harvests`. Gagal panen dicatat pada baris panen yang sama: gagal sebagian (hasil yang masih
+bisa dimanfaatkan tetap dicatat dan disalurkan) atau gagal total (hasil 0, tanpa penyaluran).
+
+Kolom di `productions` adalah **ringkasan** yang diperbarui `ProductionRecorder::refreshSummary()` setiap kali panen
+dicatat, diubah, atau dihapus:
+
+| Kolom | Isi |
+|---|---|
+| `harvest_date` | Tanggal panen **pertama** (kosong = belum panen) |
+| `last_harvest_date` | Tanggal panen terakhir |
+| `harvest_count` | Berapa kali dipanen |
+| `harvest_quantity`, `harvest_head_count`, `selling_price` | Total semua panen |
+| `harvest_completed` | `1` = selesai (tidak dipanen lagi), `0` = belum panen atau masih akan dipanen lagi |
+| `multi_harvest` | Jenis panen, **otomatis dari `commodities.multi_harvest`**: `0` = sekali panen (panen pertama langsung menutup siklus), `1` = beberapa kali panen. Tidak berubah lagi setelah mulai dipanen; olahan hasil selalu `0` |
+| `estimated_harvest_count` | Perkiraan berapa kali panen (hanya beberapa kali panen). Terisi dari `commodities.estimated_harvest_count`, boleh diubah di form data tanam |
+| `estimated_harvest_end_date` | Perkiraan akhir panen (hanya beberapa kali panen) = `estimated_harvest_date` (untuk jenis ini berarti perkiraan panen **pertama**) + `commodities.harvest_period_days`; boleh diubah. Sudah lewat → form panen menyarankan "Selesai" |
+| `harvest_outcome` | `normal`, `partial_loss` (ada panen yang gagal), atau `total_loss` (semua panennya gagal total) |
+| `image` | Foto panen terbaru |
+
+Migration `2026_12_09_000100_add_multiple_harvests_and_crop_failure` memindahkan panen yang sudah ada menjadi panen
+ke-1 (`outcome` normal, ditandai selesai) dan mengisi `distributions.harvest_id`. Semua komoditas buah dan sayuran
+seperti cabai, tomat, terong, kacang panjang, buncis, mentimun ditandai `multi_harvest` (bisa diubah di menu
+Komoditas).
+
+Migration `2026_12_10_000100_add_multi_harvest_to_productions` mengisi `productions.multi_harvest` dari komoditasnya;
+data tanam yang sudah dipanen lebih dari sekali atau sedang "masih dipanen" selalu menjadi beberapa kali panen.
+Migration `2026_12_11_000100_add_estimated_harvest_count` menambah perkiraan berapa kali panen dan menyamakan lagi
+jenis panen data tanam yang belum dipanen dengan komoditasnya. Mengubah tanda "Dipanen berkali-kali" atau perkiraannya
+di menu Komoditas ikut memperbarui data tanam yang belum dipanen (perkiraan juga mengisi siklus berjalan yang masih
+kosong); yang sudah dipanen tidak berubah jenisnya.
+
+Migration `2026_12_12_000100_add_harvest_period` menambah `commodities.harvest_period_days` dan
+`productions.estimated_harvest_end_date`. Sayuran yang umum dipanen berulang mendapat angka bawaan bila admin belum
+mengisinya (cocok persis atau "NAMA ...", mis. CABAI RAWIT): cabai/cabe 12× / 90 hari, tomat 10× / 45, terong/terung
+12× / 60, kacang panjang 10× / 30, buncis 7× / 21, mentimun/timun 8× / 25, pare 10× / 45, okra 15× / 45, paprika 6× / 60,
+kecipir 10× / 60, labu siam 12× / 120. Buah tidak diisi karena sangat beragam. Data tanam beberapa kali panen yang
+belum selesai ikut mendapat perkiraan berapa kali panen dan akhir panen yang masih kosong; begitu juga saat angka di
+menu Komoditas diubah.
+
+Migration `2026_12_13_000100_add_fruit_harvest_defaults` mengisi angka bawaan buah (sektor Buah yang ditandai dipanen
+berkali-kali, hanya yang masih kosong; nama spesifik seperti JAMBU AIR atau JERUK LEMON didahulukan dari JAMBU/JERUK).
+Satu siklus buah: buah semusim = satu masa tanam; pepaya & stroberi = masa produktif (dipetik ± seminggu sekali);
+pohon buah = satu musim berbuah (musim berikutnya dicatat sebagai data tanam baru); pisang & nanas = buah induk lalu
+anakan/ratoon.
+
+| Buah | Kali panen | Masa panen (hari) |
+|---|---|---|
+| Melon, semangka, blewah | 3 | 14 |
+| Stroberi | 52 | 365 |
+| Pepaya | 96 | 730 |
+| Buah naga | 12 | 180 |
+| Markisa | 12 | 90 |
+| Jambu kristal, jambu biji, jambu lainnya | 6 | 45 |
+| Jambu air | 4 | 30 |
+| Jeruk, lemon, jeruk nipis/limau | 6 | 90 |
+| Mangga | 5 | 60 |
+| Alpukat | 5 | 90 |
+| Rambutan | 4 | 45 |
+| Durian | 6 | 60 |
+| Manggis | 5 | 60 |
+| Kelengkeng | 3 | 30 |
+| Sawo, salak | 6 | 90 |
+| Belimbing | 4 | 30 |
+| Sirsak | 8 | 120 |
+| Anggur (per pangkas) | 3 | 14 |
+| Terong belanda | 8 | 90 |
+| Pisang (induk + 2 anakan) | 3 | 365 |
+| Nanas (buah utama + ratoon) | 2 | 450 |
+| Tin | 12 | 90 |
+| Delima | 4 | 45 |
+| Apel | 3 | 21 |
+
+Keterangan gagal panen tersimpan di `harvests.notes` (wajib bila penyebabnya "lainnya"), bersama `loss_cause` dan
+`lost_quantity`.
 
 ## Nama lama → nama baru
 
@@ -73,8 +167,7 @@ Relasi utama: `districts` → `villages` → `farmer_groups` → `productions` �
 | Kolom lama | Kolom baru |
 |---|---|
 | `nama_ketua` | `leader_name` |
-| `penyuluh` | `extension_officer` |
-| `pendamping` | `facilitator` |
+| `penyuluh`, `pendamping` | tidak dipindah: diganti petugas (akun staf) yang ditugaskan admin, tabel `farmer_group_user` |
 | `status_keaktifan` ('Aktif') | `is_active` (true / false / NULL = belum diketahui) |
 | `tanggal_tanam`, `tanggal_produksi`, `tanggal_masuk` | `start_date` |
 | `jumlah_tanam`, `jumlah_ikan`, `jumlah_ternak`, `jumlah_semai`, `jumlah_sampah` | `initial_quantity` |
@@ -90,9 +183,9 @@ Didefinisikan di `app/Services/SectorDashboard.php` (sama dengan logika aplikasi
 
 | Angka | Kondisi | Filter tanggal memakai |
 |---|---|---|
-| Sudah panen | `harvest_quantity` terisi | `harvest_date` |
+| Sudah panen | tiap baris `harvests` (cabai yang dipanen Januari & Februari terbagi ke dua bulan itu) | `harvests.harvest_date` |
 | Belum panen | `harvest_date` kosong | `estimated_harvest_date` |
-| Terlambat panen | belum panen & `estimated_harvest_date` < hari ini | – |
+| Terlambat panen | belum panen & `estimated_harvest_date` dalam 7 hari terakhir (7 hari lalu s.d. kemarin). Dashboard pengelola (tab Terlambat) tetap menampilkan semua yang lewat perkiraan | – |
 | Akan panen 7 hari ke depan | belum panen & `estimated_harvest_date` hari ini s.d. +7 hari | – |
 
 Sektor ditentukan dari `productions.commodity_id → commodities.sector_id`.
@@ -118,11 +211,16 @@ Dikerjakan di komputer lokal (XAMPP/Laragon), lalu hasilnya diunggah ke hosting.
    ```
 4. **Cek hasil verifikasi** di akhir output: setiap tabel harus `baris_berbeda = 0`, dan query distribusi tidak
    mengembalikan baris sama sekali.
-5. **Setel ulang password** (lihat di bawah), lalu `php artisan cache:clear` supaya angka beranda & peta diperbarui.
-6. **Unggah ke hosting:** export database `buruansae`, lalu import ke database **baru yang masih kosong** di hosting.
+5. **Bersihkan isian "0"** di data kelompok (sesudah verifikasi, karena verifikasi membandingkan dengan data lama apa
+   adanya). Lihat [Isian "0" di data kelompok](#isian-0-di-data-kelompok).
+   ```bash
+   php artisan buruansae:bersihkan-kelompok
+   ```
+6. **Setel ulang password** (lihat di bawah), lalu `php artisan cache:clear` supaya angka beranda & peta diperbarui.
+7. **Unggah ke hosting:** export database `buruansae`, lalu import ke database **baru yang masih kosong** di hosting.
    Jangan import ke database aplikasi lama: nama tabel `users` dan `migrations` sama, dan dump berisi
    `DROP TABLE IF EXISTS`.
-7. **File gambar.** Kolom database hanya menyimpan nama file. Foto lama sudah ada di repo (lihat
+8. **File gambar.** Kolom database hanya menyimpan nama file. Foto lama sudah ada di repo (lihat
    [Gambar dari aplikasi lama](#gambar-dari-aplikasi-lama)); setelah deploy, jalankan sekali
    `database/sql/rapikan_gambar_lama.sql` di database hosting, lalu `php artisan storage:link`.
 
@@ -187,6 +285,25 @@ produksi tetapi belum ada di master (mis. SINGKONG di sektor sayur) ditambahkan 
 Angka lama bertipe FLOAT (1.2 tersimpan 1.2000000477), jadi verifikasi skrip impor membandingkan setelah angka lama
 dikonversi ke tipe DECIMAL kolom barunya. Skrip persiapan memastikan konversi itu tidak membulatkan nilai apa pun.
 
+### Isian "0" di data kelompok
+
+Aplikasi lama mengisi `0`, `00`, atau `-` sebagai pengganti "kosong". Di data produksi terakhir: 41 kelompok berisi `0`
+sekaligus di nama ketua, kontak, luas & status lahan, dan tautan; beberapa kelompok lain berisi `-`/`00` di ketua,
+kontak, atau status lahan; dua tautan diawali spasi. Tautan `0` dan tautan berspasi ditolak validasi saat profil
+kelompok disimpan dari dashboard.
+
+Impor menyalin isian itu apa adanya (supaya verifikasi baris per baris tetap berlaku), lalu perintah berikut
+mengosongkannya (NULL) dan merapikan spasi di awal/akhir:
+
+```bash
+php artisan buruansae:bersihkan-kelompok --dry-run   # lihat jumlahnya dulu, tanpa mengubah data
+php artisan buruansae:bersihkan-kelompok             # jalankan (minta konfirmasi; --force untuk melewatinya)
+```
+
+Yang dibersihkan hanya kolom opsional: nama ketua, nomor kontak, status lahan, tautan, dan luas lahan `0` m². Nama
+kelompok dan `updated_at` tidak diubah. Aman dijalankan berulang dan juga di database yang
+sudah berjalan di hosting.
+
 ### Password lama tidak bisa dipakai
 
 Myth/Auth menyimpan `bcrypt(base64(sha384(password)))`, sedangkan Laravel memakai `bcrypt(password)`. Hash lama tetap
@@ -196,13 +313,13 @@ disalin, tetapi login ke dashboard dengan password lama akan gagal. Setel ulang 
 php artisan buruansae:user namauser        # kata sandi baru ditanyakan
 ```
 
+Aplikasi lama tidak membedakan hak akses, jadi semua akun hasil impor menjadi **admin**.
+
 ## Hal yang masih perlu diputuskan
 
 - **Aturan tanggal.** CHECK `harvest_date >= start_date` di migration `productions` masih dikomentari karena data lama
   punya ±114 baris panen sebelum tanam. Aktifkan setelah data itu dibetulkan.
 - **Data uji** di database lama (mis. `data_sampah` id 1 yang semua nilainya 1) sebaiknya dihapus sebelum impor.
-- **Hak akses.** Semua akun aktif di dashboard `/admin` punya akses yang sama (seperti aplikasi CodeIgniter lama).
-  Bila perlu membedakan admin dan penyuluh, pasang `spatie/laravel-permission`.
 - **Masa transisi.** Selama aplikasi CodeIgniter lama masih dipakai, data yang diinput di sana masuk ke tabel lama.
   Hentikan input di aplikasi lama sebelum impor terakhir, lalu gunakan dashboard `/admin` ini.
 - **Wilayah.** Kecamatan & kelurahan (termasuk koordinat peta) berasal dari impor data lama; dashboard belum punya

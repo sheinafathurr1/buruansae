@@ -22,7 +22,7 @@ class ProfileController extends Controller
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
         ], [], ['name' => 'nama', 'email' => 'email']);
 
         $user->update($data);
@@ -37,7 +37,7 @@ class ProfileController extends Controller
             'password' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
         ], [], ['current_password' => 'kata sandi saat ini', 'password' => 'kata sandi baru']);
 
-        $request->user()->update(['password' => $data['password']]);
+        $request->user()->update(['password' => $data['password'], 'must_change_password' => false]);
 
         return back()->with('success', 'Kata sandi berhasil diganti.');
     }
